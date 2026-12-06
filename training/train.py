@@ -64,12 +64,40 @@ def evaluate(model, loader, device, n_classes):
 def export_onnx(model, size, path):
     model.eval().cpu()
     dummy = torch.randn(1, 3, size, size)
-    torch.onnx.export(
-        model, dummy, str(path),
+    kwargs = dict(
         input_names=["input"], output_names=["logits"],
         dynamic_axes={"input": {0: "batch"}, "logits": {0: "batch"}},
         opset_version=17,
     )
+    try:
+        # newer torch releases default to the dynamo exporter, which needs
+        # extra packages; the classic exporter is enough for a plain CNN
+        torch.onnx.export(model, dummy, str(path), dynamo=False, **kwargs)
+    except TypeError:
+        torch.onnx.export(model, dummy, str(path), **kwargs)
+
+
+def write_meta(out, arch, size, classes, accuracy):
+    meta = {"arch": arch, "input_size": size, "mean": MEAN, "std": STD,
+            "labels": classes, "val_accuracy": accuracy}
+    (out / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
+
+
+def export_from_checkpoint(out, size):
+    ckpt_path = out / "best.pt"
+    if not ckpt_path.exists():
+        raise SystemExit(f"{ckpt_path} not found - run training first")
+    ckpt = torch.load(ckpt_path, map_location="cpu")
+    classes = ckpt["classes"]
+    model = timm.create_model(ckpt["arch"], pretrained=False, num_classes=len(classes))
+    model.load_state_dict(ckpt["state_dict"])
+    export_onnx(model, size, out / "model.onnx")
+    accuracy = None
+    report = out / "report.json"
+    if report.exists():
+        accuracy = json.loads(report.read_text()).get("val_accuracy")
+    write_meta(out, ckpt["arch"], size, classes, accuracy)
+    print(f"exported: {out / 'model.onnx'} and {out / 'meta.json'}")
 
 
 def main():
@@ -82,7 +110,13 @@ def main():
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--export-only", action="store_true",
+                    help="skip training and export out/best.pt to ONNX")
     args = ap.parse_args()
+
+    if args.export_only:
+        export_from_checkpoint(args.out, args.size)
+        return
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"device: {device}")
@@ -96,7 +130,7 @@ def main():
     sched = torch.optim.lr_scheduler.OneCycleLR(
         opt, max_lr=args.lr, total_steps=args.epochs * len(train_dl))
     loss_fn = nn.CrossEntropyLoss(label_smoothing=0.1)
-    scaler = torch.cuda.amp.GradScaler(enabled=device.type == "cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
 
     best = 0.0
     for epoch in range(1, args.epochs + 1):
@@ -128,16 +162,8 @@ def main():
                 {"val_accuracy": round(acc, 4), "epoch": epoch, "per_class": per_class},
                 indent=2))
 
-    ckpt = torch.load(args.out / "best.pt", map_location="cpu")
-    model = timm.create_model(ckpt["arch"], pretrained=False, num_classes=len(classes))
-    model.load_state_dict(ckpt["state_dict"])
-    export_onnx(model, args.size, args.out / "model.onnx")
-
-    meta = {"arch": args.arch, "input_size": args.size, "mean": MEAN, "std": STD,
-            "labels": classes, "val_accuracy": round(best, 4)}
-    (args.out / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
     print(f"\nbest val accuracy: {best * 100:.2f}%")
-    print(f"exported: {args.out / 'model.onnx'} and {args.out / 'meta.json'}")
+    export_from_checkpoint(args.out, args.size)
 
 
 if __name__ == "__main__":
