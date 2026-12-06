@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+#
+# Management command installed to /usr/local/bin/histoscope
+
+set -euo pipefail
+
+APP_NAME="histoscope"
+APP_DIR="/opt/histoscope"
+APP_USER="histoscope"
+
+need_root() { [[ $EUID -eq 0 ]] || { echo "run with sudo: sudo histoscope $1"; exit 1; }; }
+
+cmd="${1:-help}"
+case "$cmd" in
+    status)
+        systemctl status "$APP_NAME" --no-pager
+        ;;
+    start|stop|restart)
+        need_root "$cmd"
+        systemctl "$cmd" "$APP_NAME"
+        echo "$cmd: done"
+        ;;
+    logs)
+        journalctl -u "$APP_NAME" -n "${2:-100}" -f
+        ;;
+    update)
+        need_root update
+        cd "$APP_DIR"
+        if [[ ! -d .git ]]; then
+            echo "this installation was not cloned from git; download the new version and run install.sh again"
+            exit 1
+        fi
+        echo "[+] pulling latest version"
+        sudo -u "$APP_USER" git -c safe.directory="$APP_DIR" pull --ff-only
+        echo "[+] updating Python packages"
+        "$APP_DIR/venv/bin/pip" install -q -r requirements.txt
+        install -m 755 "$APP_DIR/scripts/histoscope" /usr/local/bin/histoscope
+        systemctl restart "$APP_NAME"
+        echo "[+] updated and restarted"
+        ;;
+    backup)
+        need_root backup
+        out="${2:-/root/histoscope-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
+        tar -czf "$out" -C "$APP_DIR" data models .env
+        echo "[+] backup saved: $out"
+        ;;
+    restore)
+        need_root restore
+        [[ -f "${2:-}" ]] || { echo "usage: sudo histoscope restore FILE.tar.gz"; exit 1; }
+        systemctl stop "$APP_NAME"
+        tar -xzf "$2" -C "$APP_DIR"
+        chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+        systemctl start "$APP_NAME"
+        echo "[+] restored from $2"
+        ;;
+    password)
+        need_root password
+        read -rsp "New admin password: " p; echo
+        [[ ${#p} -ge 8 ]] || { echo "password must be at least 8 characters"; exit 1; }
+        escaped=$(printf '%s' "$p" | sed 's/[&|\\]/\\&/g')
+        sed -i "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$escaped|" "$APP_DIR/.env"
+        systemctl restart "$APP_NAME"
+        echo "[+] password changed"
+        ;;
+    uninstall)
+        need_root uninstall
+        bash "$APP_DIR/uninstall.sh" "${@:2}"
+        ;;
+    *)
+        cat <<EOF
+Usage: histoscope COMMAND
+
+  status              show service status
+  start|stop|restart  control the service
+  logs [N]            follow the last N log lines (default 100)
+  update              pull the latest version from GitHub and restart
+  backup [FILE]       archive data, models and settings
+  restore FILE        restore from a backup archive
+  password            change the admin panel password
+  uninstall           remove the application from the server
+EOF
+        ;;
+esac

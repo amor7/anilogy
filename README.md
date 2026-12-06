@@ -63,9 +63,62 @@ python prepare_data.py --source folder --root my_dataset --per-class 3000
 
 ## مرحله ۲-الف: راه‌اندازی روی سرور مجازی (VPS) — روش توصیه‌شده
 
-راهنمای زیر برای Ubuntu 22.04 یا 24.04 است.
+راهنمای زیر برای Ubuntu 22.04 یا 24.04 (یا Debian 11 به بعد) است.
 
-### روش ۱: با Docker (ساده‌ترین)
+### نصب خودکار با یک دستور (توصیه‌شده)
+
+اول در پنل دامنه یک رکورد **A** برای دامنه و `www` بسازید که به IP سرور اشاره کند. بعد روی سرور:
+
+```bash
+git clone https://github.com/amor7/anilogy.git /opt/histoscope
+```
+
+```bash
+sudo bash /opt/histoscope/install.sh --domain yourdomain.com --email you@example.com
+```
+
+اسکریپت رمز پنل مدیریت را از شما می‌پرسد و بقیه کارها را خودش انجام می‌دهد: نصب پیش‌نیازها، ساخت محیط پایتون، ساخت سرویس systemd (که بعد از ریستارت سرور خودکار بالا می‌آید)، تنظیم nginx، گرفتن گواهی SSL رایگان و باز کردن پورت‌ها در فایروال.
+
+بدون دامنه (روی IP سرور):
+
+```bash
+sudo bash /opt/histoscope/install.sh
+```
+
+بعد از نصب، فایل‌های مدل را در `/opt/histoscope/models/` قرار دهید و سرویس را ری‌استارت کنید:
+
+```bash
+sudo histoscope restart
+```
+
+### دستورهای مدیریت
+
+| دستور | کار |
+|---|---|
+| `sudo histoscope status` | وضعیت سرویس |
+| `sudo histoscope restart` | ری‌استارت |
+| `sudo histoscope logs` | مشاهده لاگ‌ها |
+| `sudo histoscope update` | دریافت آخرین نسخه از گیت‌هاب و ری‌استارت |
+| `sudo histoscope backup` | پشتیبان از داده‌ها، مدل و تنظیمات |
+| `sudo histoscope restore FILE` | بازگردانی از فایل پشتیبان |
+| `sudo histoscope password` | تغییر رمز پنل مدیریت |
+| `sudo histoscope uninstall` | حذف برنامه |
+
+### حذف کامل
+
+```bash
+sudo bash /opt/histoscope/uninstall.sh
+```
+
+می‌پرسد که داده‌ها هم پاک شوند یا نه. اگر نگه دارید، از آن‌ها پشتیبان در `/root` ساخته می‌شود. برای حذف همه‌چیز بدون سؤال:
+
+```bash
+sudo bash /opt/histoscope/uninstall.sh --purge
+```
+
+---
+
+### روش جایگزین ۱: با Docker
 
 نصب Docker:
 
@@ -93,7 +146,7 @@ nano .env
 sudo docker compose up -d --build
 ```
 
-### روش ۲: بدون Docker
+### روش جایگزین ۲: نصب دستی
 
 ```bash
 sudo apt update && sudo apt install -y python3-venv python3-pip nginx
