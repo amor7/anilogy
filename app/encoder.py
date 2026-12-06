@@ -17,6 +17,26 @@ from .config import MODEL_DIR
 HIBOU_DIR = os.getenv("HIBOU_DIR", str(MODEL_DIR / "hibou-b"))
 
 
+def _provide_legacy_onnx_module():
+    """Hibou-B's bundled config imports transformers.onnx, which transformers 5
+    removed. The class is only used for ONNX export, so a stand-in is enough."""
+    import importlib
+    import sys
+    import types
+
+    try:
+        importlib.import_module("transformers.onnx")
+    except ImportError:
+        module = types.ModuleType("transformers.onnx")
+
+        class OnnxConfig:
+            def __init__(self, *args, **kwargs):
+                pass
+
+        module.OnnxConfig = OnnxConfig
+        sys.modules["transformers.onnx"] = module
+
+
 class HibouEncoder:
     name = "hibou-b"
 
@@ -34,6 +54,7 @@ class HibouEncoder:
         try:
             import torch
             from transformers import AutoImageProcessor, AutoModel
+            _provide_legacy_onnx_module()
         except ImportError:
             self.model, self.error = None, "transformers is not installed"
             return
