@@ -21,6 +21,7 @@ DOMAIN=""
 EMAIL=""
 ADMIN_PASSWORD=""
 NO_SSL=0
+SSL_OK=0
 
 GREEN="\033[0;32m"; YELLOW="\033[1;33m"; RED="\033[0;31m"; NC="\033[0m"
 info()  { echo -e "${GREEN}[+]${NC} $*"; }
@@ -172,7 +173,12 @@ info "configuring nginx"
 SERVER_NAMES="_"
 if [[ -n "$DOMAIN" ]]; then
     SERVER_NAMES="$DOMAIN"
-    [[ "$DOMAIN" != www.* ]] && SERVER_NAMES="$DOMAIN www.$DOMAIN"
+    # add www only for a root domain (example.com), never for sub.example.com,
+    # and only when its DNS record actually exists
+    if [[ "$DOMAIN" != www.* && "$(tr -cd '.' <<< "$DOMAIN" | wc -c)" -eq 1 ]] \
+        && getent hosts "www.$DOMAIN" >/dev/null 2>&1; then
+        SERVER_NAMES="$DOMAIN www.$DOMAIN"
+    fi
 fi
 
 cat > /etc/nginx/sites-available/$APP_NAME <<EOF
@@ -214,6 +220,11 @@ if [[ -n "$DOMAIN" && -n "$EMAIL" && $NO_SSL -eq 0 ]]; then
     for n in $SERVER_NAMES; do CERT_ARGS+=(-d "$n"); done
     if certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" "${CERT_ARGS[@]}"; then
         info "SSL enabled (renews automatically)"
+        SSL_OK=1
+    elif [[ ${#CERT_ARGS[@]} -gt 2 ]] && certbot --nginx --non-interactive --agree-tos \
+            --redirect -m "$EMAIL" -d "$DOMAIN"; then
+        info "SSL enabled for $DOMAIN only (renews automatically)"
+        SSL_OK=1
     else
         warn "SSL request failed. Make sure the domain's A record points to this server, then run:"
         warn "  sudo certbot --nginx ${CERT_ARGS[*]}"
@@ -234,7 +245,7 @@ else
 fi
 
 if [[ -n "$DOMAIN" ]]; then
-    PROTO="http"; [[ -n "$EMAIL" && $NO_SSL -eq 0 ]] && PROTO="https"
+    PROTO="http"; [[ $SSL_OK -eq 1 ]] && PROTO="https"
     URL="$PROTO://$DOMAIN"
 else
     URL="http://$(curl -fs4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
