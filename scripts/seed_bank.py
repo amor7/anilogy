@@ -113,7 +113,7 @@ def download(cache):
                 return dest
             except (urllib.error.URLError, IOError, TimeoutError) as e:
                 print(f"\n  failed: {e}")
-                if isinstance(e, urllib.error.HTTPError) and e.code == 404:
+                if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404, 451):
                     break
                 time.sleep(10 * attempt)
     raise SystemExit(
