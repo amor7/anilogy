@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
@@ -28,6 +28,28 @@ LABEL_RE = re.compile(r"^[\w\-]{1,64}$")
 app = FastAPI(title="Histoscope", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 db.init()
+
+
+def _asset_version():
+    """Changes whenever a static file changes, so browsers fetch new copies."""
+    mtimes = [f.stat().st_mtime_ns for f in STATIC_DIR.iterdir() if f.is_file()]
+    return hashlib.md5(str(max(mtimes, default=0)).encode()).hexdigest()[:10]
+
+
+def render_page(name):
+    html = (STATIC_DIR / name).read_text(encoding="utf-8")
+    v = _asset_version()
+    html = html.replace('/static/app.js"', f'/static/app.js?v={v}"')
+    html = html.replace('/static/style.css"', f'/static/style.css?v={v}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@app.middleware("http")
+async def revalidate_static(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 # ---------- helpers ----------
@@ -82,12 +104,12 @@ def clean_label(label):
 
 @app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    return render_page("index.html")
 
 
 @app.get("/admin", include_in_schema=False)
 def admin_page():
-    return FileResponse(STATIC_DIR / "admin.html")
+    return render_page("admin.html")
 
 
 # ---------- public api ----------
