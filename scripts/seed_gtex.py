@@ -190,17 +190,24 @@ def extract_from_slide(row, out_dir, patches_per_scale, seed, scales):
             # smaller field and enlarge it to the patch size
             read = PATCH if target >= base_mpp * 0.75 else max(64, int(round(PATCH * target / base_mpp)))
             footprint = (read * tw / lw, read * th / lh)
-            for n, (x, y) in enumerate(candidate_points(mask, footprint, patches_per_scale, rng)):
+            # wide fields (5x and below) show organ architecture and usually
+            # include some tissue edge, so they need less tissue coverage
+            wide = target > 1.5
+            points = candidate_points(mask, footprint, patches_per_scale, rng,
+                                      min_fraction=0.5 if wide else 0.75)
+            for n, (x, y) in enumerate(points):
                 lx, ly = int(x * lw / tw), int(y * lh / th)
                 if lx + read > lw or ly + read > lh:
                     continue
                 patch = slide.read_region((lx, ly), level, (read, read)).convert("RGB")
                 if read != PATCH:
                     patch = patch.resize((PATCH, PATCH), Image.BICUBIC)
-                if tissue_mask(np.asarray(patch)).mean() < 0.5:
+                if tissue_mask(np.asarray(patch)).mean() < (0.3 if wide else 0.5):
                     continue
                 uid = row["SeriesInstanceUID"].replace(".", "")[-14:]
-                name = f"{PREFIX}{uid}_{int(round(10 / target))}x_{n}.jpg"
+                mag = 10 / target
+                mag_text = f"{mag:g}".replace(".", "p")
+                name = f"{PREFIX}{uid}_{mag_text}x_{n}.jpg"
                 patch.save(out_dir / name, "JPEG", quality=92)
                 saved.append(name)
     return saved
@@ -216,7 +223,8 @@ def main():
     ap.add_argument("--slides", type=int, default=12, help="slides per label")
     ap.add_argument("--patches", type=int, default=3, help="patches per slide and magnification")
     ap.add_argument("--scales", default=DEFAULT_SCALES,
-                    help="microns per pixel, comma separated: 0.25 ~40x, 0.5 ~20x, 1.0 ~10x")
+                    help="microns per pixel, comma separated: 0.25 ~40x, 0.5 ~20x, "
+                         "1.0 ~10x, 2.0 ~5x, 4.0 ~2.5x")
     ap.add_argument("--only", help="comma separated catalog keys")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=7)
