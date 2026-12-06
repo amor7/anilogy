@@ -385,7 +385,12 @@ class FoundationModel:
                             if lbl in keys:
                                 probe_full[keys.index(lbl)] = val
                         data = 0.35 * knn + 0.65 * probe_full
-                    w = min(BANK_MAX_WEIGHT, n_bank / BANK_FULL_WEIGHT_AT)
+                    # the bank can only vote for labels it has images of, so its
+                    # weight shrinks with the share of the group it covers
+                    counts = self.bank_counts()
+                    covered = sum(1 for k in keys if counts.get(k, 0) >= PROBE_MIN_PER_LABEL)
+                    coverage = covered / len(keys)
+                    w = min(BANK_MAX_WEIGHT, n_bank / BANK_FULL_WEIGHT_AT) * coverage
                     probs = (1 - w) * probs + w * data
                 order = np.argsort(-probs)[:top_k]
                 groups.append({
