@@ -8,6 +8,23 @@ APP_NAME="histoscope"
 APP_DIR="/opt/histoscope"
 APP_USER="histoscope"
 
+# heavy jobs run at low priority and leave one CPU core free, so SSH and the
+# rest of the system stay responsive
+run_heavy() {
+    local threads
+    threads=$(( $(nproc) > 1 ? $(nproc) - 1 : 1 ))
+    sudo -u "$APP_USER" HOME="$APP_DIR" TORCH_THREADS="$threads" OMP_NUM_THREADS="$threads" \
+        nice -n 19 ionice -c 3 "$APP_DIR/venv/bin/python" "$@"
+}
+
+rebuild_bank() {
+    echo "[+] stopping the site while the bank is rebuilt (frees memory)"
+    systemctl stop "$APP_NAME"
+    run_heavy "$APP_DIR/scripts/rebuild_bank.py" || true
+    systemctl start "$APP_NAME"
+    echo "[+] site started again"
+}
+
 need_root() { [[ $EUID -eq 0 ]] || { echo "run with sudo: sudo histoscope $1"; exit 1; }; }
 
 cmd="${1:-help}"
@@ -58,17 +75,19 @@ case "$cmd" in
         ;;
     seed-bank)
         need_root seed-bank
-        sudo -u "$APP_USER" "$APP_DIR/venv/bin/python" "$APP_DIR/scripts/seed_bank.py" "${@:2}"
-        systemctl restart "$APP_NAME"
-        echo "[+] reference images added and service restarted"
+        run_heavy "$APP_DIR/scripts/seed_bank.py" --no-rebuild "${@:2}"
+        rebuild_bank
+        ;;
+    rebuild-bank)
+        need_root rebuild-bank
+        rebuild_bank
         ;;
     seed-gtex)
         need_root seed-gtex
         "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-data.txt"
-        sudo -u "$APP_USER" HOME="$APP_DIR" "$APP_DIR/venv/bin/python" "$APP_DIR/scripts/seed_gtex.py" "${@:2}"
+        run_heavy "$APP_DIR/scripts/seed_gtex.py" --no-rebuild --workers 3 "${@:2}"
         if [[ " ${*:2} " != *" --test "* && " ${*:2} " != *" --list "* ]]; then
-            systemctl restart "$APP_NAME"
-            echo "[+] GTEx reference images added and service restarted"
+            rebuild_bank
         fi
         ;;
     backup)
@@ -111,6 +130,7 @@ Usage: histoscope COMMAND
   fetch-model         download the pathology foundation model (~600 MB)
   seed-bank           fill the image bank with labelled reference images (NuInsSeg)
   seed-gtex [--test]  add normal-tissue reference images from GTEx (40 tissue sites)
+  rebuild-bank        recompute the image bank and the classifier
   backup [FILE]       archive data, models and settings
   restore FILE        restore from a backup archive
   password            change the admin panel password

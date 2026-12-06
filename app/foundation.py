@@ -172,6 +172,20 @@ class FoundationModel:
         v = feats.mean(axis=0)
         return v / np.linalg.norm(v)
 
+    def encode_many(self, images, batch_size=16):
+        """Embeddings for reference images: the image and its mirror only,
+        processed in small batches to keep memory use flat."""
+        out = []
+        for start in range(0, len(images), batch_size):
+            chunk = [ImageOps.exif_transpose(im).convert("RGB") for im in images[start:start + batch_size]]
+            tensors = [self.preprocess(v) for im in chunk for v in (im, ImageOps.mirror(im))]
+            with self.torch.no_grad():
+                feats = self.model.encode_image(self.torch.stack(tensors)).float().numpy()
+            feats /= np.linalg.norm(feats, axis=1, keepdims=True)
+            pairs = feats.reshape(len(chunk), 2, -1).mean(axis=1)
+            out.append(pairs / np.linalg.norm(pairs, axis=1, keepdims=True))
+        return np.concatenate(out) if out else np.zeros((0, 512), dtype=np.float32)
+
     # ---------- image bank ----------
 
     def _load_bank(self):
@@ -235,20 +249,29 @@ class FoundationModel:
         self._train_probes()
         return True
 
-    def bank_rebuild(self, approved_dir):
+    def bank_rebuild(self, approved_dir, progress=None):
         if not self.ready:
             return 0
+        files = [(d.name, f) for d in sorted(x for x in approved_dir.iterdir() if x.is_dir())
+                 for f in sorted(d.iterdir()) if f.suffix.lower() in (".png", ".jpg", ".jpeg")]
         vectors, meta = [], []
-        for label_dir in sorted(d for d in approved_dir.iterdir() if d.is_dir()):
-            for f in sorted(label_dir.iterdir()):
+        step = 64
+        for start in range(0, len(files), step):
+            images, part = [], []
+            for label, f in files[start:start + step]:
                 try:
                     with Image.open(f) as img:
-                        vectors.append(self.encode_image(img))
-                    meta.append({"label": label_dir.name, "file": f.name})
+                        images.append(img.convert("RGB"))
+                    part.append({"label": label, "file": f.name})
                 except OSError:
                     continue
+            if images:
+                vectors.append(self.encode_many(images))
+                meta += part
+            if progress:
+                progress(min(start + step, len(files)), len(files))
         with self._lock:
-            self.bank_vectors = (np.stack(vectors) if vectors
+            self.bank_vectors = (np.concatenate(vectors).astype(np.float32) if vectors
                                  else np.zeros((0, 512), dtype=np.float32))
             self.bank_meta = meta
             self._save_bank()
