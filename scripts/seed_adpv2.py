@@ -3,7 +3,7 @@ Adds tissue-type reference images from the Atlas of Digital Pathology v2
 (ADPv2, part I: healthy colon tissue patches with hierarchical tissue labels,
 CC BY-NC 4.0 - non-commercial use only).
 
-Only patches showing ONE of the tissue types below are used. The dataset is
+Only patches with one clear main structure are used (see classify). The dataset is
 44 GB, so nothing is downloaded whole: the small label files are read first,
 then only the chosen images are pulled out of the remote zip archives with
 HTTP range requests.
@@ -34,27 +34,45 @@ BATCHES = range(1, 13)
 PREFIX = "adp_"
 UA = {"User-Agent": "histoscope/1.0 (dataset download)", "Accept": "*/*"}
 
-# label code -> catalog key
-CODE_MAP = {
-    "SS": "stratified_squamous_epithelium",
-    "NSM": "stratified_squamous_epithelium",
-    "KSE": "stratified_squamous_epithelium",
-    "SCL": "simple_columnar_epithelium",
-    "GD": "glandular_tissue",
-    "GL": "glandular_tissue",
-    "MG": "glandular_tissue",
-    "EMG": "glandular_tissue",
-    "AMG": "glandular_tissue",
-    "LA": "lymphoid_tissue",
-    "SMC": "smooth_muscle",
-    "NT": "nervous_tissue",
-    "NF": "nervous_tissue",
-    "GC": "nervous_tissue",
-    "CT": "loose_connective_tissue",
-    "RBC": "blood",
-    "V": "blood_vessel",
-    "AT": "adipose_tissue",
-}
+# Patches carry several labels at once (connective tissue, vessels and blood
+# cells sit in almost every field). Each patch is classified by its main
+# structure; the codes below only count as background.
+EPITHELIUM = {"SE", "SS", "NSM", "KSE", "SCL", "F", "VESGC", "BBNGC", "GD", "GL", "ST",
+              "CG", "OG", "PG", "BG", "SBC", "LBC", "MG", "EMG", "AMG"}
+SQUAMOUS = {"SS", "NSM", "KSE"}
+COLUMNAR = {"SCL", "F", "VESGC", "BBNGC", "SBC", "LBC", "GD", "GL"}
+MUCOUS_GLANDS = {"MG", "EMG", "AMG"}
+NERVE = {"NT", "NF", "GC"}
+MAIN = {"SMC": "smooth_muscle", "AT": "adipose_tissue", "LA": "lymphoid_tissue"}
+CONNECTIVE = {"CT", "LP", "FB"}
+
+
+def classify(positive):
+    """Catalog key for a patch with one clear main structure, else None."""
+    epi = positive & EPITHELIUM
+    others = {MAIN[c] for c in positive & MAIN.keys()}
+    if positive & NERVE:
+        others.add("nervous_tissue")
+    if epi:
+        if others:
+            return None  # epithelium next to muscle, fat... : not one tissue
+        kinds = set()
+        if epi & SQUAMOUS:
+            kinds.add("stratified_squamous_epithelium")
+        if epi & MUCOUS_GLANDS:
+            kinds.add("glandular_tissue")
+        if epi & COLUMNAR:
+            kinds.add("simple_columnar_epithelium")
+        return kinds.pop() if len(kinds) == 1 else None
+    if len(others) == 1:
+        return others.pop()
+    if others:
+        return None
+    if positive & CONNECTIVE:
+        return "loose_connective_tissue"
+    if "RBC" in positive and positive <= {"RBC", "V"}:
+        return "blood"
+    return None
 
 
 def url(name):
@@ -163,19 +181,14 @@ def parse_labels(text):
     return labels, codes, width_issue
 
 
-def pure_key(positive):
-    """The single catalog key a patch shows, or None if it shows several."""
-    keys = {CODE_MAP[c] for c in positive if c in CODE_MAP}
-    return keys.pop() if len(keys) == 1 else None
-
-
 def main():
     from app import catalog
     from app.config import APPROVED_DIR
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-label", type=int, default=120)
-    ap.add_argument("--batches", default="1,2,3", help="which of the 12 batches to read")
+    ap.add_argument("--batches", default="1,2,3,4,5,6,7,8,9,10,11,12",
+                    help="batches to read; stops early once every label is full")
     ap.add_argument("--inspect", action="store_true")
     ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--no-rebuild", action="store_true")
@@ -192,21 +205,25 @@ def main():
         labels, codes, issues = parse_labels(text)
         print("columns:", codes)
         print("rows:", len(labels), "rows with a different width:", issues)
-        print("mapped codes present:", sorted(c for c in codes if c in CODE_MAP))
-        print("mapped codes missing:", sorted(c for c in CODE_MAP if c not in codes))
+        used = EPITHELIUM | NERVE | MAIN.keys() | CONNECTIVE | {"RBC", "V"}
+        print("codes used:", sorted(c for c in codes if c in used))
+        print("codes not in the file:", sorted(c for c in used if c not in codes))
         tally = {}
         for pos in labels.values():
-            k = pure_key(pos)
+            k = classify(pos)
             if k:
                 tally[k] = tally.get(k, 0) + 1
-        print("pure patches per label:", tally)
+        print("usable patches per label:", dict(sorted(tally.items())))
         zf = zipfile.ZipFile(RemoteFile(url("colon_batch_1.zip")))
         print("archive entries:", len(zf.namelist()), "first:", zf.namelist()[:5])
         return
 
     counts = {}
     for b in batches:
-        if all(counts.get(k, 0) >= args.per_label for k in set(CODE_MAP.values()) if k in known):
+        targets = {"stratified_squamous_epithelium", "simple_columnar_epithelium",
+                   "glandular_tissue", "smooth_muscle", "adipose_tissue", "lymphoid_tissue",
+                   "nervous_tissue", "loose_connective_tissue", "blood"}
+        if all(counts.get(k, 0) >= args.per_label for k in targets if k in known):
             break
         print(f"[batch {b}] reading labels")
         text = fetch_bytes(url(f"colon_annotations_batch_{b}.csv")).decode("utf-8", "replace")
@@ -217,10 +234,10 @@ def main():
                 "misread. Run with --inspect and check the output before importing.")
         wanted = {}
         for pid, pos in labels.items():
-            k = pure_key(pos)
+            k = classify(pos)
             if k and k in known:
                 wanted.setdefault(k, []).append(pid)
-        print("  pure patches:", {k: len(v) for k, v in sorted(wanted.items())})
+        print("  usable patches:", {k: len(v) for k, v in sorted(wanted.items())})
 
         print(f"[batch {b}] opening archive (only the needed images are read)")
         zf = zipfile.ZipFile(RemoteFile(url(f"colon_batch_{b}.zip")))
