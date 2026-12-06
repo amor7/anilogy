@@ -76,6 +76,27 @@ sudo histoscope seed-gtex --scales 0.25 --patches 4
 sudo histoscope rebuild-bank
 ```
 
+### دیتاست تکمیلی (همه منابع با یک دستور)
+
+```bash
+sudo histoscope seed-all
+```
+
+این دستور به ترتیب اجرا می‌کند و در پایان فقط یک بار بانک را به‌روز می‌کند:
+
+1. GTEx: ۱۸ اسلاید جدید برای هر اندام، در پنج بزرگ‌نمایی ۲٫۵x تا ۴۰x
+2. TCGA: بافت سالم کنار تومور از ده‌ها بیمارستان (۱۸ اندام، بیشتر برش منجمد)؛ اسلایدهای توموری هرگز استفاده نمی‌شوند
+3. ADPv2: انواع بافت (اپی‌تلیوم، غدد، بافت لنفاوی، عضله صاف، عصب، همبند، خون، رگ، چربی) — مجوز CC BY-NC 4.0، فقط استفاده غیرتجاری
+4. عضله قلبی و بافت عصبی از تصاویر قلب و عصب
+
+پیش از هر مرحله فضای دیسک بررسی می‌شود. کل اجرا چند ساعت طول می‌کشد و سایت فقط در مرحله آخر (به‌روزرسانی بانک) متوقف است؛ بهتر است شب اجرا شود.
+
+هر منبع جداگانه هم قابل اجراست: `seed-gtex`، `seed-tcga`، `seed-adp`. برای بررسی ساختار برچسب‌های ADPv2 پیش از وارد کردن:
+
+```bash
+sudo histoscope seed-adp --inspect
+```
+
 ### تشخیص با چند تصویر از یک اسلاید
 
 در صفحه اصلی می‌توان تا ۱۲ تصویر را با هم انتخاب کرد. سامانه برای هر تصویر جداگانه تشخیص می‌دهد و نتیجه‌ها را ترکیب می‌کند؛ تصاویری که ساختار مشخص‌تری دارند وزن بیشتری می‌گیرند. این کار برای تصاویر با بزرگ‌نمایی بالا که هر کدام بخش کوچکی از بافت را نشان می‌دهند، دقت تشخیص اندام را به‌طور محسوسی بالا می‌برد. اصلاح تشخیص هم برای همه تصاویر آن اسلاید ثبت می‌شود.
@@ -390,6 +411,8 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 - Kather, J. N., Halama, N., & Marx, A. (2018). *100,000 histological images of human colorectal cancer and healthy tissue*. Zenodo. https://doi.org/10.5281/zenodo.1214456 (CC BY 4.0)
 - UCF-MultiOrgan-Path — دیتاست ۱۵ اندام برای تشخیص اندام (medRxiv 2024)
 - ADPv2 — اطلس پاتولوژی دیجیتال، Zenodo
+- Yang et al. (2025). *ADPv2*. https://zenodo.org/records/15307021 (CC BY-NC 4.0)
+- The Cancer Genome Atlas (TCGA), نمونه‌های بافت سالم، از طریق NCI Imaging Data Commons
 - GTEx Consortium (2020). Science 369. تصاویر از NCI Imaging Data Commons (مجوز CC BY)
 - Mahbod et al. (2024). *NuInsSeg*. Scientific Data 11, 295. https://doi.org/10.1038/s41597-024-03117-2 (CC BY 4.0)
 - Nechaev et al. (2024). *Hibou: A Family of Foundational Vision Transformers for Pathology*. مدل Hibou-B، مجوز Apache 2.0

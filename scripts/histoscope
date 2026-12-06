@@ -25,6 +25,19 @@ rebuild_bank() {
     echo "[+] site started again"
 }
 
+free_mb() {
+    df -Pm "$APP_DIR" | awk 'NR==2 {print $4}'
+}
+
+enough_disk() {
+    local need=$1 have
+    have=$(free_mb)
+    if (( have < need )); then
+        echo "[!] only ${have} MB free on disk, ${need} MB needed - skipping this step"
+        return 1
+    fi
+}
+
 need_root() { [[ $EUID -eq 0 ]] || { echo "run with sudo: sudo histoscope $1"; exit 1; }; }
 
 cmd="${1:-help}"
@@ -77,6 +90,41 @@ case "$cmd" in
         need_root seed-bank
         run_heavy "$APP_DIR/scripts/seed_bank.py" --no-rebuild "${@:2}"
         rebuild_bank --update
+        ;;
+    seed-tcga)
+        need_root seed-tcga
+        "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-data.txt"
+        run_heavy "$APP_DIR/scripts/seed_tcga.py" --no-rebuild "${@:2}"
+        if [[ " ${*:2} " != *" --test "* && " ${*:2} " != *" --list "* ]]; then
+            rebuild_bank --update
+        fi
+        ;;
+    seed-adp)
+        need_root seed-adp
+        run_heavy "$APP_DIR/scripts/seed_adpv2.py" --no-rebuild "${@:2}"
+        if [[ " ${*:2} " != *" --inspect "* ]]; then
+            run_heavy "$APP_DIR/scripts/derive_tissue.py"
+            rebuild_bank --update
+        fi
+        ;;
+    seed-all)
+        # every reference source in one run, then a single bank update
+        need_root seed-all
+        "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-data.txt"
+        started=$(date +%s)
+        echo "=== 1/4 GTEx, five magnifications ==="
+        enough_disk 900 && run_heavy "$APP_DIR/scripts/seed_gtex.py" --no-rebuild --workers 3 \
+            --slides 18 --patches 2 --scales 4.0,2.0,1.0,0.5,0.25 || true
+        echo "=== 2/4 TCGA normal tissue ==="
+        enough_disk 600 && run_heavy "$APP_DIR/scripts/seed_tcga.py" --no-rebuild \
+            --slides 12 --patches 2 || true
+        echo "=== 3/4 ADPv2 tissue types ==="
+        enough_disk 400 && run_heavy "$APP_DIR/scripts/seed_adpv2.py" --no-rebuild || true
+        echo "=== 4/4 tissue labels from organ images ==="
+        run_heavy "$APP_DIR/scripts/derive_tissue.py" || true
+        echo "[+] collection finished in $(( ($(date +%s) - started) / 60 )) min, $(free_mb) MB free"
+        rebuild_bank --update
+        echo "[+] all done in $(( ($(date +%s) - started) / 60 )) min"
         ;;
     rebuild-bank)
         need_root rebuild-bank
@@ -140,6 +188,9 @@ Usage: histoscope COMMAND
   fetch-model         download the pathology foundation model (~600 MB)
   seed-bank           fill the image bank with labelled reference images (NuInsSeg)
   seed-gtex [--test]  add normal-tissue reference images from GTEx (40 tissue sites)
+  seed-tcga [--test]  add normal-tissue images from TCGA (many hospitals)
+  seed-adp [--inspect]  add tissue-type images from ADPv2 (non-commercial use)
+  seed-all            run every source above, then update the bank once
   rebuild-bank [--update]  recompute the image bank (--update: only new images)
   fetch-hibou         download the Hibou-B image encoder (asks for a Hugging Face token)
   backup [FILE]       archive data, models and settings

@@ -46,9 +46,11 @@ def _softmax_rows(x):
 
 
 def _slide_id(file_name):
-    """Patches cut from one GTEx slide share the series id in their name."""
-    if file_name.startswith("gtex_"):
+    """Patches cut from one slide share the series id in their name."""
+    if file_name.startswith(("gtex_", "tcga_")):
         return file_name.split("_")[1]
+    if file_name.startswith("adp_"):
+        return file_name.split("_")[1]  # ADPv2 patch id; slide unknown
     return file_name
 
 

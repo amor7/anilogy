@@ -170,7 +170,7 @@ def slide_mpp(slide, fallback):
     return float(fallback) * 1000 if fallback and float(fallback) < 0.01 else 0.5
 
 
-def extract_from_slide(row, out_dir, patches_per_scale, seed, scales):
+def extract_from_slide(row, out_dir, patches_per_scale, seed, scales, prefix=PREFIX):
     from wsidicom import WsiDicom
 
     url = row["series_aws_url"].rstrip("*").rstrip("/") + "/"
@@ -207,7 +207,7 @@ def extract_from_slide(row, out_dir, patches_per_scale, seed, scales):
                 uid = row["SeriesInstanceUID"].replace(".", "")[-14:]
                 mag = 10 / target
                 mag_text = f"{mag:g}".replace(".", "p")
-                name = f"{PREFIX}{uid}_{mag_text}x_{n}.jpg"
+                name = f"{prefix}{uid}_{mag_text}x_{n}.jpg"
                 patch.save(out_dir / name, "JPEG", quality=92)
                 saved.append(name)
     return saved
