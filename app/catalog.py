@@ -63,6 +63,9 @@ DEFAULT_CATALOG = [
     ("vein", "ورید", "vein with thin wall, wide irregular lumen and thick adventitia", "organ"),
     ("eye", "چشم (شبکیه)", "retina with layered photoreceptors, nuclear layers and ganglion cell layer", "organ"),
     ("bone", "استخوان", "bone with osteons, Haversian canals, lamellae and osteocytes in lacunae", "organ"),
+    ("epiglottis", "اپی‌گلوت", "epiglottis with an elastic cartilage core covered by stratified squamous epithelium", "organ"),
+    ("peritoneum", "صفاق", "peritoneum with flat mesothelium over loose connective tissue and fat", "organ"),
+    ("umbilical_cord", "بند ناف", "umbilical cord with gelatinous Wharton jelly and thick-walled umbilical vessels", "organ"),
     # ---- basic tissue types ----
     ("simple_squamous_epithelium", "اپی‌تلیوم سنگفرشی ساده", "simple squamous epithelium with a single layer of flat cells", "tissue"),
     ("simple_cuboidal_epithelium", "اپی‌تلیوم مکعبی ساده", "simple cuboidal epithelium with one layer of cube-shaped cells", "tissue"),
@@ -118,22 +121,39 @@ def _defaults():
     return [{"key": k, "fa": fa, "en": en, "group": g} for k, fa, en, g in DEFAULT_CATALOG]
 
 
-def load():
-    if CATALOG_PATH.exists():
-        try:
-            data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, list) and data:
-                return data
-        except json.JSONDecodeError:
-            pass
-    return _defaults()
+def _read_overrides():
+    """Saved file holds only the admin's changes: added/edited entries and
+    removed default keys. Built-in entries therefore pick up improvements
+    shipped in later versions."""
+    if not CATALOG_PATH.exists():
+        return {"custom": [], "removed": []}
+    try:
+        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {"custom": [], "removed": []}
+    if isinstance(data, list):  # older format: full list of entries
+        defaults = {e["key"]: e for e in _defaults()}
+        keys = {e["key"] for e in data}
+        return {
+            "custom": [e for e in data if e["key"] not in defaults],
+            "removed": [k for k in defaults if k not in keys],
+        }
+    return {"custom": data.get("custom", []), "removed": data.get("removed", [])}
 
 
-def save(entries):
+def _write_overrides(overrides):
     with _lock:
         tmp = CATALOG_PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(overrides, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(CATALOG_PATH)
+
+
+def load():
+    ov = _read_overrides()
+    custom = {e["key"]: e for e in ov["custom"]}
+    removed = set(ov["removed"])
+    entries = [custom.pop(e["key"], e) for e in _defaults() if e["key"] not in removed]
+    return entries + list(custom.values())
 
 
 def by_key():
@@ -148,18 +168,23 @@ def add(key, fa, en, group):
         raise ValueError("گروه نامعتبر است")
     if not fa.strip() or not en.strip():
         raise ValueError("نام فارسی و توضیح انگلیسی لازم است")
-    entries = [e for e in load() if e["key"] != key]
-    entries.append({"key": key, "fa": fa.strip(), "en": en.strip(), "group": group})
-    save(entries)
+    ov = _read_overrides()
+    ov["custom"] = [e for e in ov["custom"] if e["key"] != key]
+    ov["custom"].append({"key": key, "fa": fa.strip(), "en": en.strip(), "group": group})
+    ov["removed"] = [k for k in ov["removed"] if k != key]
+    _write_overrides(ov)
 
 
 def remove(key):
-    entries = load()
-    kept = [e for e in entries if e["key"] != key]
-    if len(kept) == len(entries):
+    if key not in by_key():
         raise KeyError(key)
-    save(kept)
+    ov = _read_overrides()
+    ov["custom"] = [e for e in ov["custom"] if e["key"] != key]
+    if key in {e["key"] for e in _defaults()} and key not in ov["removed"]:
+        ov["removed"].append(key)
+    _write_overrides(ov)
 
 
 def reset():
-    save(_defaults())
+    if CATALOG_PATH.exists():
+        CATALOG_PATH.unlink()

@@ -32,6 +32,20 @@ histoscope/
    - نیاز: حداقل ۳ گیگابایت رم.
 2. **مدل تخصصی روده بزرگ (۹ کلاس) — پشتیبان.** اگر مدل پایه نصب نباشد، از این مدل استفاده می‌شود (بخش «آموزش مدل» در پایین).
 
+### پر کردن بانک با تصاویر مرجع (افزایش دقت تشخیص اندام)
+
+این دستور دیتاست عمومی NuInsSeg (۶۶۵ تصویر از ۳۱ اندام انسان و موش، مجوز CC BY 4.0، حدود ۱٫۶ گیگابایت) را دانلود می‌کند، تصاویر بافت را برای هر اندام به بانک اضافه می‌کند و سرویس را ری‌استارت می‌کند:
+
+```bash
+sudo histoscope seed-bank
+```
+
+اگر سرور نتوانست فایل را دانلود کند، `NuInsSeg.zip` را از https://zenodo.org/records/10518968 با مرورگر دانلود کنید، روی سرور قرار دهید و:
+
+```bash
+sudo histoscope seed-bank --zip /root/NuInsSeg.zip
+```
+
 ### نصب مدل پایه روی سروری که قبلاً نصب شده
 
 ```bash
@@ -326,6 +340,7 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 - Kather, J. N., Halama, N., & Marx, A. (2018). *100,000 histological images of human colorectal cancer and healthy tissue*. Zenodo. https://doi.org/10.5281/zenodo.1214456 (CC BY 4.0)
 - UCF-MultiOrgan-Path — دیتاست ۱۵ اندام برای تشخیص اندام (medRxiv 2024)
 - ADPv2 — اطلس پاتولوژی دیجیتال، Zenodo
+- Mahbod et al. (2024). *NuInsSeg*. Scientific Data 11, 295. https://doi.org/10.1038/s41597-024-03117-2 (CC BY 4.0)
 - Ikezogwo et al. (2023). *Quilt-1M: One Million Image-Text Pairs for Histopathology*. مدل QuiltNet-B-32، مجوز MIT
 
 > این سامانه یک ابزار آموزشی است و جایگزین تشخیص پاتولوژیست نیست.
