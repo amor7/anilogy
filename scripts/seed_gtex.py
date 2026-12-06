@@ -287,7 +287,8 @@ def main():
     if not counts:
         raise SystemExit("no patches were extracted")
     if args.no_rebuild:
-        print("\nImages saved. Rebuild the bank from the admin panel or run without --test.")
+        if args.test:
+            print("\nTest finished. Run without --test to add images for every tissue.")
         return
 
     from app.foundation import foundation
