@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>هیستواسکوپ | تشخیص هوشمند بافت میکروسکوپی</title>
+  <meta name="description" content="آپلود تصویر میکروسکوپی برش بافت و دریافت تشخیص احتمالی نوع بافت">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="siteTitle">هیستواسکوپ</h1>
+    <p>تصویر میکروسکوپی برش بافت را بارگذاری کنید تا نوع بافت با درصد احتمال تشخیص داده شود</p>
+    <nav>
+      <a href="#" data-tab="diagnose">تشخیص</a>
+      <a href="#" data-tab="contribute">افزودن نمونه به بانک تصاویر</a>
+      <a href="#" data-tab="about">درباره</a>
+    </nav>
+  </header>
+
+  <main>
+    <div id="modelWarn" class="card notice warn hidden"></div>
+
+    <!-- diagnose -->
+    <section id="tab-diagnose">
+      <div class="card">
+        <div id="dropzone" class="dropzone">
+          <div class="icon">🔬</div>
+          <strong>تصویر را اینجا رها کنید یا کلیک کنید</strong>
+          <small>JPG، PNG، TIFF — حداکثر <span id="maxMb">15</span> مگابایت</small>
+          <input id="fileInput" type="file" accept="image/*" hidden>
+        </div>
+      </div>
+
+      <div id="workArea" class="grid hidden">
+        <div class="card preview">
+          <h2>تصویر ارسالی</h2>
+          <img id="previewImg" alt="پیش‌نمایش">
+          <div style="margin-top:12px; display:flex; gap:8px;">
+            <button id="analyzeBtn" class="btn">تشخیص بده</button>
+            <button id="resetBtn" class="btn ghost">تصویر جدید</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>نتیجه تشخیص</h2>
+          <div id="resultEmpty" class="muted">بعد از زدن «تشخیص بده»، نتیجه اینجا نمایش داده می‌شود.</div>
+          <div id="loading" class="spinner hidden"></div>
+          <div id="result" class="hidden">
+            <div class="result-top">
+              <div class="muted" style="font-size:.85rem">محتمل‌ترین تشخیص</div>
+              <div class="name" id="topName"></div>
+              <div class="prob" id="topProb"></div>
+            </div>
+            <div id="bars"></div>
+            <p class="notice" id="confNote"></p>
+
+            <details style="margin-top:12px">
+              <summary style="cursor:pointer; font-weight:700">تشخیص درست نیست؟ اصلاحش کنید</summary>
+              <form id="feedbackForm">
+                <label>برچسب صحیح</label>
+                <select name="label" id="feedbackLabel"></select>
+                <label>نام شما (اختیاری)</label>
+                <input type="text" name="submitted_by" placeholder="مثلاً دکتر رضایی">
+                <label>توضیح (اختیاری)</label>
+                <textarea name="note"></textarea>
+                <button class="btn" style="margin-top:10px">ارسال برای بررسی</button>
+              </form>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- contribute -->
+    <section id="tab-contribute" class="hidden">
+      <div class="card">
+        <h2>افزودن تصویر برچسب‌دار به بانک تصاویر</h2>
+        <p class="muted">اگر استاد یا دانشجو هستید و تصویری با تشخیص قطعی دارید، آن را ارسال کنید. پس از تأیید مدیر، این تصویر در آموزش دوره بعدی مدل استفاده می‌شود و دقت سیستم بالاتر می‌رود.</p>
+        <form id="contributeForm">
+          <label>تصویر</label>
+          <input type="file" name="file" accept="image/*" required>
+          <label>نوع بافت / اندام</label>
+          <select name="label" id="contributeLabel"></select>
+          <label>یا برچسب جدید (انگلیسی، مثلاً <code>thyroid</code>)</label>
+          <input type="text" id="newLabel" dir="ltr" placeholder="new_label">
+          <label>نام ارسال‌کننده</label>
+          <input type="text" name="submitted_by">
+          <label>توضیح (رنگ‌آمیزی، بزرگ‌نمایی، منبع و …)</label>
+          <textarea name="note"></textarea>
+          <button class="btn" style="margin-top:12px">ارسال</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- about -->
+    <section id="tab-about" class="hidden">
+      <div class="card">
+        <h2>درباره سامانه</h2>
+        <p>این سامانه با یک شبکه عصبی کانولوشنی که روی هزاران تصویر برچسب‌دار بافت‌شناسی آموزش دیده، تصویر شما را تحلیل می‌کند و محتمل‌ترین انواع بافت را همراه با درصد احتمال نشان می‌دهد.</p>
+        <p><strong>دقت مدل روی داده آزمون:</strong> <span id="accuracy">—</span></p>
+        <p><strong>کلاس‌هایی که مدل می‌شناسد:</strong></p>
+        <div id="labelChips" class="chips"></div>
+        <p class="notice" style="margin-top:16px">این ابزار برای آموزش و تمرین طراحی شده و جایگزین تشخیص پاتولوژیست یا متخصص نیست. برای بهترین نتیجه از تصاویر واضح با رنگ‌آمیزی H&amp;E استفاده کنید.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>هیستواسکوپ — سامانه آموزشی تشخیص بافت</footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>

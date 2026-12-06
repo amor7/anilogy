@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/srv/histoscope/data
+      - ./models:/srv/histoscope/models
+    ports:
+      - "127.0.0.1:8000:8000"

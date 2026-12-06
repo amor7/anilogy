@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>پنل مدیریت | هیستواسکوپ</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>پنل مدیریت</h1>
+    <p>بررسی نمونه‌های ارسالی و مدیریت مدل</p>
+    <nav><a href="/">بازگشت به سایت</a> <a href="#" id="logoutBtn" class="hidden">خروج</a></nav>
+  </header>
+
+  <main>
+    <section id="loginBox" class="card" style="max-width:380px; margin:0 auto 18px">
+      <h2>ورود مدیر</h2>
+      <form id="loginForm">
+        <label>رمز عبور</label>
+        <input type="password" name="password" required>
+        <button class="btn" style="margin-top:12px; width:100%">ورود</button>
+      </form>
+    </section>
+
+    <section id="panel" class="hidden">
+      <div class="card">
+        <h2>آمار</h2>
+        <div class="stats" id="stats"></div>
+        <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
+          <button class="btn ghost" id="reloadBtn">بارگذاری مجدد مدل</button>
+          <button class="btn ghost" id="exportBtn">دانلود تصاویر تأییدشده (برای آموزش مجدد)</button>
+        </div>
+        <div id="approvedList" class="chips" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px">
+          <h2 style="margin:0">نمونه‌های ارسالی</h2>
+          <select id="statusFilter" style="width:auto">
+            <option value="pending">در انتظار بررسی</option>
+            <option value="approved">تأییدشده</option>
+            <option value="rejected">ردشده</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto; margin-top:12px">
+          <table>
+            <thead><tr><th>تصویر</th><th>برچسب پیشنهادی</th><th>تشخیص مدل</th><th>ارسال‌کننده</th><th>عملیات</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const fa = (n) => (n ?? 0).toLocaleString("fa-IR");
+    let token = localStorage.getItem("hs_token") || "";
+
+    function toast(msg) {
+      const t = document.createElement("div");
+      t.className = "toast"; t.textContent = msg;
+      document.body.appendChild(t); setTimeout(() => t.remove(), 3000);
+    }
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    async function api(url, opts = {}) {
+      opts.headers = Object.assign({ Authorization: "Bearer " + token }, opts.headers || {});
+      const res = await fetch(url, opts);
+      if (res.status === 401) { logout(); throw new Error("نشست منقضی شده؛ دوباره وارد شوید"); }
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((body && body.detail) || "خطا");
+      return body;
+    }
+
+    function showPanel() {
+      $("#loginBox").classList.add("hidden");
+      $("#panel").classList.remove("hidden");
+      $("#logoutBtn").classList.remove("hidden");
+      loadStats(); loadRows();
+    }
+    function logout() {
+      token = ""; localStorage.removeItem("hs_token");
+      $("#panel").classList.add("hidden");
+      $("#logoutBtn").classList.add("hidden");
+      $("#loginBox").classList.remove("hidden");
+    }
+
+    $("#loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await fetch("/api/admin/login", { method: "POST", body: new FormData(e.target) });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.detail);
+        token = body.token; localStorage.setItem("hs_token", token);
+        showPanel();
+      } catch (err) { toast(err.message || "خطا در ورود"); }
+    });
+    $("#logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout(); });
+
+    async function loadStats() {
+      const s = await api("/api/admin/stats");
+      $("#stats").innerHTML = `
+        <div class="stat"><b>${fa(s.predictions)}</b>تشخیص انجام‌شده</div>
+        <div class="stat"><b>${fa(s.samples.pending)}</b>در انتظار بررسی</div>
+        <div class="stat"><b>${fa(s.samples.approved)}</b>تأییدشده</div>
+        <div class="stat"><b>${s.model_ready ? "فعال" : "غیرفعال"}</b>وضعیت مدل</div>`;
+      const ap = Object.entries(s.approved_per_label);
+      $("#approvedList").innerHTML = ap.length
+        ? ap.map(([k, v]) => `<span class="chip">${esc(k)}: ${fa(v)}</span>`).join("")
+        : "";
+    }
+
+    async function loadRows() {
+      const status = $("#statusFilter").value;
+      const rows = await api("/api/admin/samples?status=" + status);
+      if (!rows.length) {
+        $("#rows").innerHTML = `<tr><td colspan="5" class="muted">موردی وجود ندارد</td></tr>`;
+        return;
+      }
+      $("#rows").innerHTML = rows.map((r) => `
+        <tr data-id="${r.id}">
+          <td><img src="/api/admin/image/${esc(r.file_name)}?token=${encodeURIComponent(token)}" alt=""></td>
+          <td>
+            ${esc(r.label_name)}<br><code dir="ltr">${esc(r.label)}</code>
+            ${status === "pending" ? `<input type="text" class="relabel" dir="ltr" placeholder="ویرایش برچسب" style="margin-top:4px">` : ""}
+          </td>
+          <td>${r.top_name ? esc(r.top_name) + "<br><span class='muted'>" + fa(Math.round(r.top_prob * 100)) + "٪</span>" : "<span class='muted'>ارسال مستقیم</span>"}</td>
+          <td>${esc(r.submitted_by) || "—"}<br><small class="muted">${esc(r.note)}</small></td>
+          <td>${status === "pending"
+            ? `<button class="btn ok sm" data-act="approve">تأیید</button>
+               <button class="btn bad sm" data-act="reject">رد</button>`
+            : esc(r.reviewed_at || "")}</td>
+        </tr>`).join("");
+    }
+
+    $("#rows").addEventListener("click", async (e) => {
+      const img = e.target.closest("img");
+      if (img) {
+        const lb = document.createElement("div");
+        lb.className = "lightbox";
+        lb.innerHTML = `<img src="${img.src}">`;
+        lb.onclick = () => lb.remove();
+        document.body.appendChild(lb);
+        return;
+      }
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const tr = btn.closest("tr");
+      const fd = new FormData();
+      const relabel = tr.querySelector(".relabel");
+      if (relabel && relabel.value.trim()) fd.append("label", relabel.value.trim());
+      try {
+        await api(`/api/admin/samples/${tr.dataset.id}/${btn.dataset.act}`, { method: "POST", body: fd });
+        tr.remove(); loadStats();
+      } catch (err) { toast(err.message); }
+    });
+
+    $("#statusFilter").addEventListener("change", loadRows);
+
+    $("#reloadBtn").addEventListener("click", async () => {
+      try {
+        const r = await api("/api/admin/reload-model", { method: "POST" });
+        toast(r.model_ready ? "مدل با موفقیت بارگذاری شد" : "مدل پیدا نشد: " + r.error);
+        loadStats();
+      } catch (err) { toast(err.message); }
+    });
+
+    $("#exportBtn").addEventListener("click", async () => {
+      const res = await fetch("/api/admin/export", { headers: { Authorization: "Bearer " + token } });
+      if (!res.ok) return toast("خطا در دریافت فایل");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = "approved_images.zip"; a.click();
+    });
+
+    if (token) showPanel();
+  </script>
+</body>
+</html>

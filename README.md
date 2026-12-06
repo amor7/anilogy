@@ -1,0 +1,229 @@
+# هیستواسکوپ — سامانه تشخیص هوشمند بافت میکروسکوپی
+
+کاربر تصویر میکروسکوپی برش بافت را آپلود می‌کند و سامانه محتمل‌ترین انواع بافت را با درصد احتمال نشان می‌دهد. اساتید و دانشجوها می‌توانند تشخیص‌های اشتباه را اصلاح کنند یا تصاویر برچسب‌دار جدید بفرستند. مدیر این نمونه‌ها را تأیید می‌کند و از آن‌ها در آموزش دوره بعدی مدل استفاده می‌شود.
+
+## ساختار پروژه
+
+```
+histoscope/
+├── app/                  سرور وب (FastAPI) + رابط کاربری
+│   ├── main.py           مسیرها و API
+│   ├── classifier.py     اجرای مدل با ONNX Runtime (بدون نیاز به GPU)
+│   ├── labels.py         نام فارسی کلاس‌ها
+│   ├── db.py             پایگاه داده SQLite
+│   └── static/           صفحه اصلی و پنل مدیریت
+├── models/               محل قرار دادن model.onnx و meta.json
+├── training/             آماده‌سازی داده و آموزش مدل
+├── deploy/               تنظیمات nginx و systemd
+├── passenger_wsgi.py     ورودی برای هاست cPanel/DirectAdmin
+├── Dockerfile, docker-compose.yml
+└── .env.example
+```
+
+---
+
+## مرحله ۱: آموزش مدل (یک بار، روی Google Colab)
+
+آموزش مدل به GPU نیاز دارد و Colab آن را رایگان در اختیارتان می‌گذارد.
+
+1. فایل `training/histoscope_training.ipynb` را در [colab.research.google.com](https://colab.research.google.com) باز کنید (File → Upload notebook).
+2. از منوی Runtime → Change runtime type گزینه **T4 GPU** را انتخاب کنید.
+3. پوشه `training` را فشرده کنید و وقتی نوت‌بوک خواست، آپلودش کنید. بعد همه سلول‌ها را به ترتیب اجرا کنید.
+4. در پایان فایل `histoscope_model.zip` دانلود می‌شود که `model.onnx` و `meta.json` داخلش هست.
+5. این دو فایل را در پوشه `models/` پروژه بگذارید.
+
+به‌طور پیش‌فرض داده‌ها از دیتاست عمومی **NCT-CRC-HE-100K** دانلود می‌شوند (۹ کلاس بافتی، مجوز CC BY 4.0). با پیش‌فرض ۳۰۰۰ تصویر برای هر کلاس، آموزش روی Colab حدود ۲۰ تا ۴۰ دقیقه طول می‌کشد.
+
+### استفاده از دیتاست‌های دیگر (مثلاً ۱۵ اندام UCF-MultiOrgan-Path)
+
+هر دیتاستی که به شکل «یک پوشه برای هر کلاس» باشد قابل استفاده است:
+
+```
+my_dataset/
+├── liver/    *.png
+├── kidney/   *.png
+└── lung/     *.png
+```
+
+```bash
+python prepare_data.py --source folder --root my_dataset --per-class 3000
+```
+
+نام فارسی کلاس‌های جدید را می‌توانید در فایل `models/labels_fa.json` تعریف کنید:
+
+```json
+{"liver": "کبد", "kidney": "کلیه"}
+```
+
+### آموزش مجدد با تصاویر تأییدشده کاربران
+
+از پنل مدیریت روی «دانلود تصاویر تأییدشده» بزنید، فایل zip را در Colab باز کنید و هنگام آماده‌سازی داده `--extra approved` را اضافه کنید. بعد از آموزش، فایل‌های جدید مدل را در `models/` جایگزین کنید و در پنل مدیریت روی «بارگذاری مجدد مدل» بزنید.
+
+---
+
+## مرحله ۲-الف: راه‌اندازی روی سرور مجازی (VPS) — روش توصیه‌شده
+
+راهنمای زیر برای Ubuntu 22.04 یا 24.04 است.
+
+### روش ۱: با Docker (ساده‌ترین)
+
+نصب Docker:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+```
+
+پروژه را در `/var/www/histoscope` قرار دهید (با scp، git یا SFTP). بعد:
+
+```bash
+cd /var/www/histoscope
+```
+
+```bash
+cp .env.example .env
+```
+
+```bash
+nano .env
+```
+
+(رمز مدیر و SECRET_KEY را عوض کنید.)
+
+```bash
+sudo docker compose up -d --build
+```
+
+### روش ۲: بدون Docker
+
+```bash
+sudo apt update && sudo apt install -y python3-venv python3-pip nginx
+```
+
+```bash
+cd /var/www/histoscope
+```
+
+```bash
+python3 -m venv venv
+```
+
+```bash
+venv/bin/pip install -r requirements.txt
+```
+
+```bash
+cp .env.example .env && nano .env
+```
+
+```bash
+sudo chown -R www-data:www-data /var/www/histoscope
+```
+
+```bash
+sudo cp deploy/histoscope.service /etc/systemd/system/
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now histoscope
+```
+
+### اتصال دامنه با nginx و فعال‌سازی HTTPS
+
+اول در پنل دامنه، یک رکورد **A** برای دامنه و `www` بسازید که به IP سرور اشاره کند.
+
+```bash
+sudo apt install -y nginx certbot python3-certbot-nginx
+```
+
+```bash
+sudo cp /var/www/histoscope/deploy/nginx.conf /etc/nginx/sites-available/histoscope
+```
+
+```bash
+sudo nano /etc/nginx/sites-available/histoscope
+```
+
+(به جای `example.com` دامنه خودتان را بنویسید.)
+
+```bash
+sudo ln -s /etc/nginx/sites-available/histoscope /etc/nginx/sites-enabled/
+```
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+```bash
+sudo certbot --nginx -d yourdomain.com -d www.yourdomain.com
+```
+
+حالا سایت روی `https://yourdomain.com` بالاست و پنل مدیریت روی `https://yourdomain.com/admin`.
+
+---
+
+## مرحله ۲-ب: راه‌اندازی روی هاست اشتراکی (cPanel / DirectAdmin)
+
+هاست شما باید قابلیت **Setup Python App** (پایتون ۳.۹ یا بالاتر) داشته باشد. قبل از خرید، از پشتیبانی هاست بپرسید.
+
+1. فایل‌های پروژه را (به جز پوشه `training`) در پوشه‌ای مثل `~/histoscope` آپلود کنید.
+2. در cPanel وارد **Setup Python App** شوید و روی **Create Application** بزنید:
+   - Python version: جدیدترین نسخه موجود
+   - Application root: `histoscope`
+   - Application URL: دامنه شما
+   - Application startup file: `passenger_wsgi.py`
+   - Application Entry point: `application`
+3. روی Create بزنید. دستور فعال‌سازی محیط مجازی بالای صفحه نمایش داده می‌شود. آن را کپی کنید و در **Terminal** خود cPanel اجرا کنید. بعد:
+
+```bash
+cd ~/histoscope
+```
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+cp .env.example .env
+```
+
+4. فایل `.env` را با File Manager ویرایش کنید و رمز مدیر را عوض کنید.
+5. در صفحه Setup Python App روی **Restart** بزنید.
+
+**نکته‌های هاست اشتراکی:**
+- اجرای مدل روی هاست اشتراکی کندتر است (هر تشخیص چند ثانیه) و بعضی هاست‌ها به خاطر محدودیت رم، نصب `onnxruntime` را اجازه نمی‌دهند. اگر نصب با خطا مواجه شد یا سایت کند بود، سرور مجازی را انتخاب کنید.
+- حداقل رم پیشنهادی: ۱ گیگابایت.
+
+---
+
+## اجرا روی کامپیوتر خودتان (برای تست)
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+uvicorn app.main:app --reload
+```
+
+بعد آدرس `http://127.0.0.1:8000` را در مرورگر باز کنید.
+
+---
+
+## امنیت
+
+- حتماً `ADMIN_PASSWORD` و `SECRET_KEY` را در فایل `.env` عوض کنید.
+- برای ساخت SECRET_KEY تصادفی:
+
+```bash
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+- از پوشه `data/` (پایگاه داده و تصاویر آپلودی) به‌طور منظم نسخه پشتیبان بگیرید.
+
+## منابع داده
+
+- Kather, J. N., Halama, N., & Marx, A. (2018). *100,000 histological images of human colorectal cancer and healthy tissue*. Zenodo. https://doi.org/10.5281/zenodo.1214456 (CC BY 4.0)
+- UCF-MultiOrgan-Path — دیتاست ۱۵ اندام برای تشخیص اندام (medRxiv 2024)
+- ADPv2 — اطلس پاتولوژی دیجیتال، Zenodo
+
+> این سامانه یک ابزار آموزشی است و جایگزین تشخیص پاتولوژیست نیست.
