@@ -104,13 +104,31 @@ def extract(archive, out_dir):
     marker.touch()
 
 
+def has_images(folder):
+    return any(f.suffix.lower() in IMG_EXT for f in folder.iterdir() if f.is_file())
+
+
+def group_flat_folder(folder):
+    """Some mirrors ship every image in one folder, with the class encoded as
+    the file name prefix (ADI-AAAWMSFI.png). Move them into class folders."""
+    moved = 0
+    for f in list(folder.iterdir()):
+        if f.is_file() and f.suffix.lower() in IMG_EXT and "-" in f.stem:
+            cls = f.stem.split("-", 1)[0]
+            (folder / cls).mkdir(exist_ok=True)
+            f.rename(folder / cls / f.name)
+            moved += 1
+    if moved:
+        print(f"  grouped {moved} images by file name prefix")
+
+
 def find_class_root(base):
-    """Return the folder whose children are the class folders."""
-    for p in [base] + sorted(base.rglob("*")):
-        if not p.is_dir():
-            continue
+    """Return the folder whose children are the class folders (at least two)."""
+    for p in [base] + sorted(x for x in base.rglob("*") if x.is_dir()):
+        if has_images(p):
+            group_flat_folder(p)
         subs = [d for d in p.iterdir() if d.is_dir()]
-        if subs and all(any(f.suffix.lower() in IMG_EXT for f in d.iterdir()) for d in subs):
+        if len(subs) >= 2 and all(has_images(d) for d in subs):
             return p
     raise SystemExit(f"No class folders found under {base}")
 

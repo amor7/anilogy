@@ -124,6 +124,8 @@ def main():
 
     train_dl, val_dl, classes = loaders(args.data, args.size, args.batch, args.workers)
     print(f"classes ({len(classes)}): {classes}")
+    if len(classes) < 2:
+        raise SystemExit("at least two classes are needed - check the dataset folders")
 
     model = timm.create_model(args.arch, pretrained=True, num_classes=len(classes)).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
