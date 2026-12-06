@@ -16,6 +16,7 @@ from PIL import Image, UnidentifiedImageError
 
 from . import catalog, db
 from .classifier import classifier
+from .encoder import hibou
 from .foundation import foundation
 from .config import (ADMIN_PASSWORD, APPROVED_DIR, MAX_UPLOAD_MB, SECRET_KEY,
                      SITE_TITLE, TOP_K, UPLOAD_DIR)
@@ -239,7 +240,9 @@ def stats():
             "approved_per_label": approved, "model_ready": active_engine() is not None,
             "engine": active_engine(), "foundation_error": foundation.error,
             "bank_per_label": foundation.bank_counts() if foundation.ready else {},
-            "accuracy_report": foundation.probe_report if foundation.ready else {}}
+            "accuracy_report": foundation.probe_report if foundation.ready else {},
+            "bank_encoder": foundation.bank_encoder if foundation.ready else None,
+            "bank_warning": foundation.bank_stale}
 
 
 @app.get("/api/admin/samples", dependencies=[Depends(require_admin)])
@@ -283,6 +286,7 @@ def review_sample(sample_id: int, action: str, label: str = Form("")):
 @app.post("/api/admin/reload-model", dependencies=[Depends(require_admin)])
 def reload_model():
     classifier.load()
+    hibou.load()
     foundation.load()
     engine = active_engine()
     return {"model_ready": engine is not None, "engine": engine,

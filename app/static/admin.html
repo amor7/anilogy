@@ -132,10 +132,12 @@
         : s.engine === "classifier"
           ? "موتور فعال: مدل تخصصی روده بزرگ. مدل پایه: " + (s.foundation_error || "")
           : "هیچ مدلی بارگذاری نشده است";
+      if (s.bank_encoder) $("#engineLine").textContent += " | موتور تصویر: " + s.bank_encoder;
+      if (s.bank_warning) $("#engineLine").textContent += " | ⚠ " + s.bank_warning;
       const rep = Object.entries(s.accuracy_report || {});
       if (rep.length) {
         const names = { organ: "اندام", tissue: "نوع بافت" };
-        $("#engineLine").textContent += " | دقت اندازه‌گیری‌شده روی تصاویر کنارگذاشته: " + rep.map(([g, r]) =>
+        $("#engineLine").textContent += " | دقت اندازه‌گیری‌شده روی اسلایدهای کنارگذاشته: " + rep.map(([g, r]) =>
           `${names[g] || g} ${fa(Math.round(r.heldout_accuracy * 1000) / 10)}٪ (${fa(r.labels)} برچسب، ${fa(r.heldout_images)} تصویر آزمون)`).join("، ");
       }
       const ap = Object.entries(s.approved_per_label);

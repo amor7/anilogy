@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 
 from . import catalog
 from .config import DATA_DIR, MODEL_DIR
+from .encoder import hibou
 
 WEIGHTS = os.getenv("FOUNDATION_WEIGHTS",
                     str(MODEL_DIR / "quiltnet" / "open_clip_pytorch_model.bin"))
@@ -42,6 +43,13 @@ def _softmax_rows(x):
     x = x - x.max(axis=1, keepdims=True)
     e = np.exp(x)
     return e / e.sum(axis=1, keepdims=True)
+
+
+def _slide_id(file_name):
+    """Patches cut from one GTEx slide share the series id in their name."""
+    if file_name.startswith("gtex_"):
+        return file_name.split("_")[1]
+    return file_name
 
 
 class LinearProbe:
@@ -81,8 +89,9 @@ class FoundationModel:
         self._text_cache_key = None
         self._text = {}
         self._hist = None
-        self.bank_vectors = np.zeros((0, 512), dtype=np.float32)
+        self.bank_vectors = np.zeros((0, 0), dtype=np.float32)
         self.bank_meta = []
+        self.bank_stale = None
         self.probes = {}
         self.probe_report = {}
         self.load()
@@ -186,16 +195,44 @@ class FoundationModel:
             out.append(pairs / np.linalg.norm(pairs, axis=1, keepdims=True))
         return np.concatenate(out) if out else np.zeros((0, 512), dtype=np.float32)
 
+    # ---------- bank encoder (Hibou-B when installed, otherwise QuiltNet) ----------
+
+    @property
+    def bank_encoder(self):
+        return hibou.name if hibou.ready else "quiltnet"
+
+    def _bank_encode_many(self, images):
+        return hibou.encode_many(images) if hibou.ready else self.encode_many(images)
+
+    def _bank_encode_query(self, img):
+        if not hibou.ready:
+            return None  # use the QuiltNet embedding computed for zero-shot
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        return hibou.encode_views(self._views(img))
+
     # ---------- image bank ----------
+
+    def _empty_bank(self):
+        self.bank_vectors = np.zeros((0, 0), dtype=np.float32)
+        self.bank_meta = []
 
     def _load_bank(self):
         vec_path, meta_path = BANK_DIR / "vectors.npy", BANK_DIR / "meta.json"
+        info_path = BANK_DIR / "info.json"
+        self.bank_stale = None
         if vec_path.exists() and meta_path.exists():
-            self.bank_vectors = np.load(vec_path).astype(np.float32)
-            self.bank_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            info = json.loads(info_path.read_text()) if info_path.exists() else {}
+            built_with = info.get("encoder", "quiltnet")
+            if built_with != self.bank_encoder:
+                # vectors from another encoder are not comparable
+                self._empty_bank()
+                self.bank_stale = (f"bank was built with {built_with}, current encoder is "
+                                   f"{self.bank_encoder}; run: sudo histoscope rebuild-bank")
+            else:
+                self.bank_vectors = np.load(vec_path).astype(np.float32)
+                self.bank_meta = json.loads(meta_path.read_text(encoding="utf-8"))
         else:
-            self.bank_vectors = np.zeros((0, 512), dtype=np.float32)
-            self.bank_meta = []
+            self._empty_bank()
         self._train_probes()
 
     def _train_probes(self):
@@ -216,10 +253,21 @@ class FoundationModel:
             idx = {k: n for n, k in enumerate(labels)}
             train, test = [], []
             for k, items in by_label.items():
-                items = list(rng.permutation(items))
-                cut = max(1, len(items) // 5)
-                test += items[:cut]
-                train += items[cut:]
+                # hold out whole slides: patches of one slide never sit on
+                # both sides of the split, so the figure is not inflated
+                slides = {}
+                for i in items:
+                    slides.setdefault(_slide_id(self.bank_meta[i]["file"]), []).append(i)
+                groups_ = list(slides.values())
+                rng.shuffle(groups_)
+                target = max(1, len(items) // 5)
+                held = 0
+                for g in groups_:
+                    if held < target and len(groups_) > 1:
+                        test += g
+                        held += len(g)
+                    else:
+                        train += g
             X = self.bank_vectors.astype(np.float64)
             y = np.array([idx[self.bank_meta[i]["label"]] for i in range(len(self.bank_meta))
                           if self.bank_meta[i]["label"] in idx])
@@ -229,11 +277,13 @@ class FoundationModel:
             all_rows = train + test
             probes[group] = LinearProbe(labels).fit(X[all_rows], label_of(all_rows))
             report[group] = {"labels": len(labels), "images": len(all_rows),
+                             "encoder": self.bank_encoder,
                              "heldout_accuracy": round(acc, 4), "heldout_images": len(test)}
         self.probes, self.probe_report = probes, report
 
     def _save_bank(self):
         BANK_DIR.mkdir(parents=True, exist_ok=True)
+        (BANK_DIR / "info.json").write_text(json.dumps({"encoder": self.bank_encoder}))
         np.save(BANK_DIR / "vectors.npy", self.bank_vectors.astype(np.float16))
         (BANK_DIR / "meta.json").write_text(
             json.dumps(self.bank_meta, ensure_ascii=False), encoding="utf-8")
@@ -241,9 +291,12 @@ class FoundationModel:
     def bank_add(self, img, label, source):
         if not self.ready:
             return False
-        vec = self.encode_image(img)
+        vec = self._bank_encode_many([img])[0]
         with self._lock:
-            self.bank_vectors = np.vstack([self.bank_vectors, vec[None, :]])
+            if self.bank_vectors.size == 0:
+                self.bank_vectors = vec[None, :].astype(np.float32)
+            else:
+                self.bank_vectors = np.vstack([self.bank_vectors, vec[None, :]])
             self.bank_meta.append({"label": label, "file": source})
             self._save_bank()
         self._train_probes()
@@ -266,14 +319,15 @@ class FoundationModel:
                 except OSError:
                     continue
             if images:
-                vectors.append(self.encode_many(images))
+                vectors.append(self._bank_encode_many(images))
                 meta += part
             if progress:
                 progress(min(start + step, len(files)), len(files))
         with self._lock:
             self.bank_vectors = (np.concatenate(vectors).astype(np.float32) if vectors
-                                 else np.zeros((0, 512), dtype=np.float32))
+                                 else np.zeros((0, 0), dtype=np.float32))
             self.bank_meta = meta
+            self.bank_stale = None
             self._save_bank()
         self._train_probes()
         return len(meta)
@@ -309,6 +363,9 @@ class FoundationModel:
             self._ensure_text()
             emb = self.encode_image(img)
             p_hist = _softmax(self.scale * (self._hist @ emb))[0]
+            query = self._bank_encode_query(img)
+            if query is None:
+                query = emb
 
             groups = []
             for group, title in catalog.GROUPS.items():
@@ -317,12 +374,12 @@ class FoundationModel:
                 items, vecs = self._text[group]
                 keys = [e["key"] for e in items]
                 probs = _softmax(self.scale * (vecs @ emb))
-                knn, n_bank = self._knn(emb, keys)
+                knn, n_bank = self._knn(query, keys)
                 if knn is not None:
                     data = knn
                     probe = self.probes.get(group)
                     if probe is not None:
-                        p = probe.predict_proba(emb)[0]
+                        p = probe.predict_proba(query)[0]
                         probe_full = np.zeros(len(keys))
                         for lbl, val in zip(probe.labels, p):
                             if lbl in keys:

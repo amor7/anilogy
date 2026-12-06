@@ -10,3 +10,4 @@ models/quiltnet/
 models/*.onnx
 models/meta.json
 models/catalog.json
+models/hibou-b/

@@ -82,6 +82,16 @@ case "$cmd" in
         need_root rebuild-bank
         rebuild_bank
         ;;
+    fetch-hibou)
+        need_root fetch-hibou
+        "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-ai.txt"
+        read -rsp "Hugging Face token (input hidden): " HF_TOKEN; echo
+        [[ -n "$HF_TOKEN" ]] || { echo "no token given"; exit 1; }
+        sudo -u "$APP_USER" HOME="$APP_DIR" HF_TOKEN="$HF_TOKEN" \
+            "$APP_DIR/venv/bin/python" "$APP_DIR/scripts/fetch_hibou.py" --out "$APP_DIR/models/hibou-b"
+        unset HF_TOKEN
+        rebuild_bank
+        ;;
     seed-gtex)
         need_root seed-gtex
         "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-data.txt"
@@ -131,6 +141,7 @@ Usage: histoscope COMMAND
   seed-bank           fill the image bank with labelled reference images (NuInsSeg)
   seed-gtex [--test]  add normal-tissue reference images from GTEx (40 tissue sites)
   rebuild-bank        recompute the image bank and the classifier
+  fetch-hibou         download the Hibou-B image encoder (asks for a Hugging Face token)
   backup [FILE]       archive data, models and settings
   restore FILE        restore from a backup archive
   password            change the admin panel password

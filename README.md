@@ -64,6 +64,22 @@ sudo histoscope seed-gtex
 
 در پایان، دقت اندازه‌گیری‌شده روی تصاویری که کنار گذاشته شده‌اند نمایش داده می‌شود. همین عدد در پنل مدیریت هم دیده می‌شود.
 
+### موتور تصویر Hibou-B (بیشترین دقت)
+
+Hibou-B (شرکت HistAI، مجوز Apache 2.0) یک مدل تخصصی پاتولوژی است که روی بیش از یک میلیون اسلاید (شامل رنگ‌آمیزی‌های غیر از H&E و سیتولوژی) آموزش دیده. اگر نصب باشد، بانک تصاویر و طبقه‌بند از ویژگی‌های آن استفاده می‌کنند و دقت تشخیص اندام بالاتر می‌رود.
+
+دانلود آن به یک حساب رایگان Hugging Face نیاز دارد:
+
+1. در https://huggingface.co ثبت‌نام و وارد شوید.
+2. صفحه https://huggingface.co/histai/hibou-b را باز کنید و شرایط را بپذیرید.
+3. در https://huggingface.co/settings/tokens یک توکن از نوع **Read** بسازید و کپی کنید.
+
+سپس روی سرور (توکن را می‌پرسد و بانک را هم دوباره می‌سازد):
+
+```bash
+sudo histoscope fetch-hibou
+```
+
 ### نصب مدل پایه روی سروری که قبلاً نصب شده
 
 ```bash
@@ -360,6 +376,7 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 - ADPv2 — اطلس پاتولوژی دیجیتال، Zenodo
 - GTEx Consortium (2020). Science 369. تصاویر از NCI Imaging Data Commons (مجوز CC BY)
 - Mahbod et al. (2024). *NuInsSeg*. Scientific Data 11, 295. https://doi.org/10.1038/s41597-024-03117-2 (CC BY 4.0)
+- Nechaev et al. (2024). *Hibou: A Family of Foundational Vision Transformers for Pathology*. مدل Hibou-B، مجوز Apache 2.0
 - Ikezogwo et al. (2023). *Quilt-1M: One Million Image-Text Pairs for Histopathology*. مدل QuiltNet-B-32، مجوز MIT
 
 > این سامانه یک ابزار آموزشی است و جایگزین تشخیص پاتولوژیست نیست.

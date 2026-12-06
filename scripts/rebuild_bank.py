@@ -15,6 +15,7 @@ from app.foundation import foundation  # noqa: E402
 def main():
     if not foundation.ready:
         raise SystemExit(f"foundation model not available: {foundation.error}")
+    print(f"[bank] image encoder: {foundation.bank_encoder}")
     started = time.time()
 
     def progress(done, total):
