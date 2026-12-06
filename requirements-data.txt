@@ -1,0 +1,3 @@
+idc-index>=0.7
+wsidicom>=0.20
+s3fs>=2024.1

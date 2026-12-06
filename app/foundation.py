@@ -28,13 +28,49 @@ NOT_HISTOLOGY_ABOVE = float(os.getenv("NOT_HISTOLOGY_ABOVE", "0.60"))
 KNN_K = 15
 KNN_TEMPERATURE = 0.05
 BANK_FULL_WEIGHT_AT = 150  # examples in a group before the bank reaches max weight
-BANK_MAX_WEIGHT = 0.7
+BANK_MAX_WEIGHT = float(os.getenv("BANK_MAX_WEIGHT", "0.8"))
+PROBE_MIN_PER_LABEL = 5
 
 
 def _softmax(x):
     x = x - x.max()
     e = np.exp(x)
     return e / e.sum()
+
+
+def _softmax_rows(x):
+    x = x - x.max(axis=1, keepdims=True)
+    e = np.exp(x)
+    return e / e.sum(axis=1, keepdims=True)
+
+
+class LinearProbe:
+    """Multinomial logistic regression on image embeddings (class-balanced)."""
+
+    SCALE = 10.0
+
+    def __init__(self, labels):
+        self.labels = labels
+        self.W = None
+        self.b = None
+
+    def fit(self, X, y, iters=400, lr=1.0, l2=1e-4):
+        n, d = X.shape
+        c = len(self.labels)
+        X = X * self.SCALE
+        Y = np.eye(c)[y]
+        counts = np.bincount(y, minlength=c).astype(float)
+        sample_w = (n / (c * np.maximum(counts, 1)))[y][:, None]
+        W, b = np.zeros((d, c)), np.zeros(c)
+        for _ in range(iters):
+            G = (_softmax_rows(X @ W + b) - Y) * sample_w / n
+            W -= lr * (X.T @ G + l2 * W)
+            b -= lr * G.sum(axis=0)
+        self.W, self.b = W, b
+        return self
+
+    def predict_proba(self, X):
+        return _softmax_rows((np.atleast_2d(X) * self.SCALE) @ self.W + self.b)
 
 
 class FoundationModel:
@@ -47,6 +83,8 @@ class FoundationModel:
         self._hist = None
         self.bank_vectors = np.zeros((0, 512), dtype=np.float32)
         self.bank_meta = []
+        self.probes = {}
+        self.probe_report = {}
         self.load()
 
     # ---------- loading ----------
@@ -144,6 +182,41 @@ class FoundationModel:
         else:
             self.bank_vectors = np.zeros((0, 512), dtype=np.float32)
             self.bank_meta = []
+        self._train_probes()
+
+    def _train_probes(self):
+        """One classifier per catalog group, trained on the bank. A random 20%
+        of each label is held out first to report an honest accuracy figure."""
+        groups = {e["key"]: e["group"] for e in catalog.load()}
+        probes, report = {}, {}
+        rng = np.random.default_rng(0)
+        for group in catalog.GROUPS:
+            rows = [i for i, m in enumerate(self.bank_meta) if groups.get(m["label"]) == group]
+            by_label = {}
+            for i in rows:
+                by_label.setdefault(self.bank_meta[i]["label"], []).append(i)
+            by_label = {k: v for k, v in by_label.items() if len(v) >= PROBE_MIN_PER_LABEL}
+            if len(by_label) < 2:
+                continue
+            labels = sorted(by_label)
+            idx = {k: n for n, k in enumerate(labels)}
+            train, test = [], []
+            for k, items in by_label.items():
+                items = list(rng.permutation(items))
+                cut = max(1, len(items) // 5)
+                test += items[:cut]
+                train += items[cut:]
+            X = self.bank_vectors.astype(np.float64)
+            y = np.array([idx[self.bank_meta[i]["label"]] for i in range(len(self.bank_meta))
+                          if self.bank_meta[i]["label"] in idx])
+            label_of = lambda ids: np.array([idx[self.bank_meta[i]["label"]] for i in ids])
+            check = LinearProbe(labels).fit(X[train], label_of(train))
+            acc = float((check.predict_proba(X[test]).argmax(1) == label_of(test)).mean())
+            all_rows = train + test
+            probes[group] = LinearProbe(labels).fit(X[all_rows], label_of(all_rows))
+            report[group] = {"labels": len(labels), "images": len(all_rows),
+                             "heldout_accuracy": round(acc, 4), "heldout_images": len(test)}
+        self.probes, self.probe_report = probes, report
 
     def _save_bank(self):
         BANK_DIR.mkdir(parents=True, exist_ok=True)
@@ -159,6 +232,7 @@ class FoundationModel:
             self.bank_vectors = np.vstack([self.bank_vectors, vec[None, :]])
             self.bank_meta.append({"label": label, "file": source})
             self._save_bank()
+        self._train_probes()
         return True
 
     def bank_rebuild(self, approved_dir):
@@ -178,6 +252,7 @@ class FoundationModel:
                                  else np.zeros((0, 512), dtype=np.float32))
             self.bank_meta = meta
             self._save_bank()
+        self._train_probes()
         return len(meta)
 
     def bank_counts(self):
@@ -217,11 +292,21 @@ class FoundationModel:
                 if group not in self._text:
                     continue
                 items, vecs = self._text[group]
+                keys = [e["key"] for e in items]
                 probs = _softmax(self.scale * (vecs @ emb))
-                knn, n_bank = self._knn(emb, [e["key"] for e in items])
+                knn, n_bank = self._knn(emb, keys)
                 if knn is not None:
+                    data = knn
+                    probe = self.probes.get(group)
+                    if probe is not None:
+                        p = probe.predict_proba(emb)[0]
+                        probe_full = np.zeros(len(keys))
+                        for lbl, val in zip(probe.labels, p):
+                            if lbl in keys:
+                                probe_full[keys.index(lbl)] = val
+                        data = 0.35 * knn + 0.65 * probe_full
                     w = min(BANK_MAX_WEIGHT, n_bank / BANK_FULL_WEIGHT_AT)
-                    probs = (1 - w) * probs + w * knn
+                    probs = (1 - w) * probs + w * data
                 order = np.argsort(-probs)[:top_k]
                 groups.append({
                     "key": group,

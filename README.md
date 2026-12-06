@@ -46,6 +46,24 @@ sudo histoscope seed-bank
 sudo histoscope seed-bank --zip /tmp/NuInsSeg.zip
 ```
 
+### تصاویر مرجع بافت سالم از GTEx (۴۰ ناحیه بدن)
+
+این دستور از پروژه GTEx (بیش از ۲۵ هزار اسلاید بافت سالم انسان، مجوز CC BY) برای حدود ۳۰ اندام و بافت، از هر کدام ۱۲ اسلاید از اهداکنندگان مختلف انتخاب می‌کند و از هر اسلاید چند تکه تصویر در دو بزرگ‌نمایی (حدود ۱۰x و ۲۰x) برمی‌دارد. اسلایدها دانلود کامل نمی‌شوند؛ فقط بخش‌های لازم از شبکه خوانده می‌شود.
+
+اول یک تست کوچک (یک اسلاید از تیروئید و پروستات):
+
+```bash
+sudo histoscope seed-gtex --test
+```
+
+اگر تست موفق بود، اجرای کامل (حدود ۳۰ تا ۶۰ دقیقه):
+
+```bash
+sudo histoscope seed-gtex
+```
+
+در پایان، دقت اندازه‌گیری‌شده روی تصاویری که کنار گذاشته شده‌اند نمایش داده می‌شود. همین عدد در پنل مدیریت هم دیده می‌شود.
+
 ### نصب مدل پایه روی سروری که قبلاً نصب شده
 
 ```bash
@@ -340,6 +358,7 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 - Kather, J. N., Halama, N., & Marx, A. (2018). *100,000 histological images of human colorectal cancer and healthy tissue*. Zenodo. https://doi.org/10.5281/zenodo.1214456 (CC BY 4.0)
 - UCF-MultiOrgan-Path — دیتاست ۱۵ اندام برای تشخیص اندام (medRxiv 2024)
 - ADPv2 — اطلس پاتولوژی دیجیتال، Zenodo
+- GTEx Consortium (2020). Science 369. تصاویر از NCI Imaging Data Commons (مجوز CC BY)
 - Mahbod et al. (2024). *NuInsSeg*. Scientific Data 11, 295. https://doi.org/10.1038/s41597-024-03117-2 (CC BY 4.0)
 - Ikezogwo et al. (2023). *Quilt-1M: One Million Image-Text Pairs for Histopathology*. مدل QuiltNet-B-32، مجوز MIT
 

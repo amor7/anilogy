@@ -237,7 +237,8 @@ def stats():
     return {"predictions": total, "samples": by_status, "top": top,
             "approved_per_label": approved, "model_ready": active_engine() is not None,
             "engine": active_engine(), "foundation_error": foundation.error,
-            "bank_per_label": foundation.bank_counts() if foundation.ready else {}}
+            "bank_per_label": foundation.bank_counts() if foundation.ready else {},
+            "accuracy_report": foundation.probe_report if foundation.ready else {}}
 
 
 @app.get("/api/admin/samples", dependencies=[Depends(require_admin)])

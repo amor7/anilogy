@@ -66,6 +66,8 @@ DEFAULT_CATALOG = [
     ("epiglottis", "اپی‌گلوت", "epiglottis with an elastic cartilage core covered by stratified squamous epithelium", "organ"),
     ("peritoneum", "صفاق", "peritoneum with flat mesothelium over loose connective tissue and fat", "organ"),
     ("umbilical_cord", "بند ناف", "umbilical cord with gelatinous Wharton jelly and thick-walled umbilical vessels", "organ"),
+    ("vagina", "واژن", "vagina with non-keratinized stratified squamous epithelium over dense lamina propria", "organ"),
+    ("cervix", "دهانه رحم", "uterine cervix with mucinous endocervical glands and squamous ectocervix", "organ"),
     # ---- basic tissue types ----
     ("simple_squamous_epithelium", "اپی‌تلیوم سنگفرشی ساده", "simple squamous epithelium with a single layer of flat cells", "tissue"),
     ("simple_cuboidal_epithelium", "اپی‌تلیوم مکعبی ساده", "simple cuboidal epithelium with one layer of cube-shaped cells", "tissue"),
