@@ -12,41 +12,95 @@ with --extra so the model keeps improving over time.
 import argparse
 import random
 import shutil
+import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
 
-NCT_URLS = {
-    "train": "https://zenodo.org/record/1214456/files/NCT-CRC-HE-100K.zip",
-    "val": "https://zenodo.org/record/1214456/files/CRC-VAL-HE-7K.zip",
+# each split has a primary source (Zenodo) and a mirror (Hugging Face)
+NCT_SOURCES = {
+    "train": [
+        "https://zenodo.org/records/1214456/files/NCT-CRC-HE-100K.zip?download=1",
+        "https://huggingface.co/datasets/DykeF/NCTCRCHE100K/resolve/main/NCT-CRC-HE-100K.tar.gz",
+    ],
+    "val": [
+        "https://zenodo.org/records/1214456/files/CRC-VAL-HE-7K.zip?download=1",
+        "https://huggingface.co/datasets/DykeF/NCTCRCHE100K/resolve/main/CRC-VAL-HE-7K.tar.gz",
+    ],
 }
+RETRIES = 4
+CHUNK = 1024 * 1024
 IMG_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 
 
-def download(url, dest):
-    if dest.exists():
-        print(f"[skip] {dest.name} already downloaded")
-        return
-    print(f"[download] {url}")
-    tmp = dest.with_suffix(".part")
+def archive_name(url):
+    return url.split("?")[0].rsplit("/", 1)[-1]
 
-    def hook(blocks, block_size, total):
-        if total > 0:
-            done = blocks * block_size / total * 100
-            print(f"\r  {min(done, 100):5.1f}%", end="", flush=True)
 
-    urllib.request.urlretrieve(url, tmp, hook)
+def fetch(url, dest):
+    """Download with resume support. Returns normally or raises."""
+    tmp = dest.with_name(dest.name + ".part")
+    done = tmp.stat().st_size if tmp.exists() else 0
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    if done:
+        req.add_header("Range", f"bytes={done}-")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        if done and resp.status != 206:
+            done = 0  # server ignored the range request, start over
+        total = resp.length + done if resp.length else 0
+        with open(tmp, "ab" if done else "wb") as f:
+            while True:
+                chunk = resp.read(CHUNK)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if total:
+                    print(f"\r  {done / total * 100:5.1f}%  "
+                          f"({done / 1e9:.2f} / {total / 1e9:.2f} GB)", end="", flush=True)
     print()
+    if total and done < total:
+        raise IOError("connection closed before the download finished")
     tmp.rename(dest)
 
 
-def extract(zip_path, out_dir):
+def download(urls, cache):
+    """Try each source in turn, retrying each a few times."""
+    for path in (cache / archive_name(u) for u in urls):
+        if path.exists():
+            print(f"[skip] {path.name} already downloaded")
+            return path
+    for url in urls:
+        dest = cache / archive_name(url)
+        for attempt in range(1, RETRIES + 1):
+            try:
+                print(f"[download] {url}  (attempt {attempt}/{RETRIES})")
+                fetch(url, dest)
+                return dest
+            except (urllib.error.URLError, IOError, TimeoutError) as e:
+                print(f"\n  failed: {e}")
+                if isinstance(e, urllib.error.HTTPError) and e.code == 404:
+                    break
+                time.sleep(10 * attempt)
+        print("  switching to the next source")
+    raise SystemExit("all download sources failed - try again later")
+
+
+def extract(archive, out_dir):
     marker = out_dir / ".extracted"
     if marker.exists():
         return
-    print(f"[extract] {zip_path.name}")
-    with zipfile.ZipFile(zip_path) as z:
-        z.extractall(out_dir)
+    print(f"[extract] {archive.name}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(out_dir)
+    else:
+        with tarfile.open(archive) as t:
+            t.extractall(out_dir, filter="data") if hasattr(tarfile, "data_filter") \
+                else t.extractall(out_dir)
     marker.touch()
 
 
@@ -122,11 +176,10 @@ def main():
     if args.source == "nct":
         args.cache.mkdir(parents=True, exist_ok=True)
         roots = {}
-        for split, url in NCT_URLS.items():
-            z = args.cache / Path(url).name
-            download(url, z)
-            d = args.cache / z.stem
-            extract(z, d)
+        for split, urls in NCT_SOURCES.items():
+            archive = download(urls, args.cache)
+            d = args.cache / f"{split}_extracted"
+            extract(archive, d)
             roots[split] = find_class_root(d)
         build_from_root(roots["train"], args.out, args.per_class, args.val_ratio,
                         args.seed, val_root=roots["val"])
