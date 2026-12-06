@@ -40,10 +40,10 @@ histoscope/
 sudo histoscope seed-bank
 ```
 
-اگر سرور نتوانست فایل را دانلود کند، `NuInsSeg.zip` را از https://zenodo.org/records/10518968 با مرورگر دانلود کنید، روی سرور قرار دهید و:
+اگر سرور نتوانست فایل را دانلود کند، `NuInsSeg.zip` را از https://zenodo.org/records/10518968 با مرورگر دانلود کنید، با WinSCP در پوشه `/tmp` سرور قرار دهید و:
 
 ```bash
-sudo histoscope seed-bank --zip /root/NuInsSeg.zip
+sudo histoscope seed-bank --zip /tmp/NuInsSeg.zip
 ```
 
 ### نصب مدل پایه روی سروری که قبلاً نصب شده
