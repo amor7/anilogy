@@ -25,6 +25,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 SOURCES = [
+    # the API endpoint is not behind Zenodo's browser check
+    "https://zenodo.org/api/records/10518968/files/NuInsSeg.zip/content",
     "https://zenodo.org/records/10518968/files/NuInsSeg.zip?download=1",
 ]
 ARCHIVE = "NuInsSeg.zip"
@@ -77,7 +79,7 @@ IMG_EXT = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
 def fetch(url, dest):
     tmp = dest.with_name(dest.name + ".part")
     done = tmp.stat().st_size if tmp.exists() else 0
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "histoscope/1.0 (dataset download)", "Accept": "*/*"})
     if done:
         req.add_header("Range", f"bytes={done}-")
     with urllib.request.urlopen(req, timeout=60) as resp:

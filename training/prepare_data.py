@@ -22,10 +22,12 @@ from pathlib import Path
 # each split has a primary source (Zenodo) and a mirror (Hugging Face)
 NCT_SOURCES = {
     "train": [
+        "https://zenodo.org/api/records/1214456/files/NCT-CRC-HE-100K.zip/content",
         "https://zenodo.org/records/1214456/files/NCT-CRC-HE-100K.zip?download=1",
         "https://huggingface.co/datasets/DykeF/NCTCRCHE100K/resolve/main/NCT-CRC-HE-100K.tar.gz",
     ],
     "val": [
+        "https://zenodo.org/api/records/1214456/files/CRC-VAL-HE-7K.zip/content",
         "https://zenodo.org/records/1214456/files/CRC-VAL-HE-7K.zip?download=1",
         "https://huggingface.co/datasets/DykeF/NCTCRCHE100K/resolve/main/CRC-VAL-HE-7K.tar.gz",
     ],
@@ -36,14 +38,15 @@ IMG_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 
 
 def archive_name(url):
-    return url.split("?")[0].rsplit("/", 1)[-1]
+    parts = url.split("?")[0].rstrip("/").split("/")
+    return parts[-2] if parts[-1] == "content" else parts[-1]
 
 
 def fetch(url, dest):
     """Download with resume support. Returns normally or raises."""
     tmp = dest.with_name(dest.name + ".part")
     done = tmp.stat().st_size if tmp.exists() else 0
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "histoscope/1.0 (dataset download)", "Accept": "*/*"})
     if done:
         req.add_header("Range", f"bytes={done}-")
     with urllib.request.urlopen(req, timeout=60) as resp:
