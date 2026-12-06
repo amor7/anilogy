@@ -194,8 +194,8 @@ def extract_from_slide(row, out_dir, patches_per_scale, seed):
                 if tissue_mask(np.asarray(patch)).mean() < 0.5:
                     continue
                 uid = row["SeriesInstanceUID"].replace(".", "")[-14:]
-                name = f"{PREFIX}{uid}_{int(target * 10)}x_{n}.png"
-                patch.save(out_dir / name, "PNG")
+                name = f"{PREFIX}{uid}_{int(target * 10)}x_{n}.jpg"
+                patch.save(out_dir / name, "JPEG", quality=92)
                 saved.append(name)
     return saved
 

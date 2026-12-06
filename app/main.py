@@ -24,6 +24,7 @@ from .labels import display_name
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 TOKEN_TTL = 7 * 24 * 3600
 LABEL_RE = re.compile(r"^[\w\-]{1,64}$")
+IMAGE_EXT = {".png", ".jpg", ".jpeg"}
 
 app = FastAPI(title="Histoscope", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -232,7 +233,7 @@ def stats():
             "GROUP BY top_label ORDER BY n DESC LIMIT 10")]
     for t in top:
         t["name"] = label_name(t["label"] or "")
-    approved = {d.name: len(list(d.glob("*.png")))
+    approved = {d.name: sum(1 for f in d.iterdir() if f.suffix.lower() in IMAGE_EXT)
                 for d in APPROVED_DIR.iterdir() if d.is_dir()}
     return {"predictions": total, "samples": by_status, "top": top,
             "approved_per_label": approved, "model_ready": active_engine() is not None,
@@ -329,8 +330,9 @@ def reset_catalog():
 def export_approved():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in APPROVED_DIR.rglob("*.png"):
-            z.write(f, f.relative_to(APPROVED_DIR))
+        for f in APPROVED_DIR.rglob("*"):
+            if f.suffix.lower() in IMAGE_EXT:
+                z.write(f, f.relative_to(APPROVED_DIR))
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/zip", headers={
         "Content-Disposition": "attachment; filename=approved_images.zip"})
