@@ -38,7 +38,9 @@ PREFIX = "nuinsseg_"
 ORGAN_MAP = [
     ("cerebellum", "cerebellum"),
     ("cerebrum", "cerebrum"),
+    ("brain", "cerebrum"),
     ("colon", "colon"),
+    ("rectum", "colon"),
     ("epiglottis", "epiglottis"),
     ("jejunum", "small_intestine"),
     ("kidney", "kidney"),
@@ -51,9 +53,11 @@ ORGAN_MAP = [
     ("pancreas", "pancreas"),
     ("peritoneum", "peritoneum"),
     ("placenta", "placenta"),
-    ("salivary", "salivary_gland"),
+    ("saliv", "salivary_gland"),  # the dataset spells it "salivory"
     ("spleen", "spleen"),
     ("stomach", "stomach"),
+    ("cardia", "stomach"),
+    ("pylorus", "stomach"),
     ("testis", "testis"),
     ("tongue", "tongue"),
     ("umbilical", "umbilical_cord"),
