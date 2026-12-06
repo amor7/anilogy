@@ -20,7 +20,7 @@ run_heavy() {
 rebuild_bank() {
     echo "[+] stopping the site while the bank is rebuilt (frees memory)"
     systemctl stop "$APP_NAME"
-    run_heavy "$APP_DIR/scripts/rebuild_bank.py" || true
+    run_heavy "$APP_DIR/scripts/rebuild_bank.py" "$@" || true
     systemctl start "$APP_NAME"
     echo "[+] site started again"
 }
@@ -76,11 +76,11 @@ case "$cmd" in
     seed-bank)
         need_root seed-bank
         run_heavy "$APP_DIR/scripts/seed_bank.py" --no-rebuild "${@:2}"
-        rebuild_bank
+        rebuild_bank --update
         ;;
     rebuild-bank)
         need_root rebuild-bank
-        rebuild_bank
+        rebuild_bank "${@:2}"
         ;;
     fetch-hibou)
         need_root fetch-hibou
@@ -97,7 +97,7 @@ case "$cmd" in
         "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-data.txt"
         run_heavy "$APP_DIR/scripts/seed_gtex.py" --no-rebuild --workers 3 "${@:2}"
         if [[ " ${*:2} " != *" --test "* && " ${*:2} " != *" --list "* ]]; then
-            rebuild_bank
+            rebuild_bank --update
         fi
         ;;
     backup)
@@ -140,7 +140,7 @@ Usage: histoscope COMMAND
   fetch-model         download the pathology foundation model (~600 MB)
   seed-bank           fill the image bank with labelled reference images (NuInsSeg)
   seed-gtex [--test]  add normal-tissue reference images from GTEx (40 tissue sites)
-  rebuild-bank        recompute the image bank and the classifier
+  rebuild-bank [--update]  recompute the image bank (--update: only new images)
   fetch-hibou         download the Hibou-B image encoder (asks for a Hugging Face token)
   backup [FILE]       archive data, models and settings
   restore FILE        restore from a backup archive

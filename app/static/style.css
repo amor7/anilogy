@@ -144,3 +144,9 @@ footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 20
   display: flex; align-items: center; justify-content: center; z-index: 60; cursor: zoom-out;
 }
 .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 8px; }
+
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; }
+.thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; max-height: none; }
+.per-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: .88rem; }
+.per-row img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; flex: none; }
+.per-row b { color: var(--primary); }

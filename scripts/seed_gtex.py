@@ -27,13 +27,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 PREFIX = "gtex_"
 PATCH = 512
-SCALES_MPP = (0.5, 1.0)  # ~20x and ~10x
+DEFAULT_SCALES = "0.5,1.0"  # microns per pixel: 0.25 ~40x, 0.5 ~20x, 1.0 ~10x
 
 GTEX_MAP = {
     "Skin of lower leg": "skin",
@@ -169,7 +170,7 @@ def slide_mpp(slide, fallback):
     return float(fallback) * 1000 if fallback and float(fallback) < 0.01 else 0.5
 
 
-def extract_from_slide(row, out_dir, patches_per_scale, seed):
+def extract_from_slide(row, out_dir, patches_per_scale, seed, scales):
     from wsidicom import WsiDicom
 
     url = row["series_aws_url"].rstrip("*").rstrip("/") + "/"
@@ -181,20 +182,25 @@ def extract_from_slide(row, out_dir, patches_per_scale, seed):
         thumb = np.asarray(slide.read_thumbnail((1024, 1024)).convert("RGB"))
         mask = tissue_mask(thumb)
         tw, th = mask.shape[1], mask.shape[0]
-        for target in SCALES_MPP:
+        for target in scales:
             level = max(0, int(round(math.log2(target / base_mpp))))
             down = 2 ** level
             lw, lh = base_w // down, base_h // down
-            footprint = (PATCH * tw / lw, PATCH * th / lh)
+            # finer than the scan itself (e.g. 40x from a 20x scan): read a
+            # smaller field and enlarge it to the patch size
+            read = PATCH if target >= base_mpp * 0.75 else max(64, int(round(PATCH * target / base_mpp)))
+            footprint = (read * tw / lw, read * th / lh)
             for n, (x, y) in enumerate(candidate_points(mask, footprint, patches_per_scale, rng)):
                 lx, ly = int(x * lw / tw), int(y * lh / th)
-                if lx + PATCH > lw or ly + PATCH > lh:
+                if lx + read > lw or ly + read > lh:
                     continue
-                patch = slide.read_region((lx, ly), level, (PATCH, PATCH)).convert("RGB")
+                patch = slide.read_region((lx, ly), level, (read, read)).convert("RGB")
+                if read != PATCH:
+                    patch = patch.resize((PATCH, PATCH), Image.BICUBIC)
                 if tissue_mask(np.asarray(patch)).mean() < 0.5:
                     continue
                 uid = row["SeriesInstanceUID"].replace(".", "")[-14:]
-                name = f"{PREFIX}{uid}_{int(target * 10)}x_{n}.jpg"
+                name = f"{PREFIX}{uid}_{int(round(10 / target))}x_{n}.jpg"
                 patch.save(out_dir / name, "JPEG", quality=92)
                 saved.append(name)
     return saved
@@ -209,6 +215,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slides", type=int, default=12, help="slides per label")
     ap.add_argument("--patches", type=int, default=3, help="patches per slide and magnification")
+    ap.add_argument("--scales", default=DEFAULT_SCALES,
+                    help="microns per pixel, comma separated: 0.25 ~40x, 0.5 ~20x, 1.0 ~10x")
     ap.add_argument("--only", help="comma separated catalog keys")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=7)
@@ -243,6 +251,7 @@ def main():
     done = set(json.loads(done_path.read_text())) if done_path.exists() else set()
 
     plan = pick_slides(df, key_filter, args.slides, args.seed, done)
+    scales = [float(x) for x in args.scales.split(",")]
     jobs = [(key, row) for key, rows in plan.items() for row in rows if key in known]
     print(f"[plan] {len(jobs)} slides for {len(plan)} labels")
 
@@ -253,7 +262,8 @@ def main():
         for key, row in jobs:
             out_dir = APPROVED_DIR / key
             out_dir.mkdir(parents=True, exist_ok=True)
-            futures[pool.submit(extract_from_slide, row, out_dir, args.patches, args.seed)] = (key, row)
+            futures[pool.submit(extract_from_slide, row, out_dir, args.patches, args.seed,
+                                scales)] = (key, row)
         for i, fut in enumerate(as_completed(futures), 1):
             key, row = futures[fut]
             try:

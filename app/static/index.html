@@ -28,15 +28,17 @@
         <div id="dropzone" class="dropzone">
           <div class="icon">🔬</div>
           <strong>تصویر را اینجا رها کنید یا کلیک کنید</strong>
-          <small>JPG، PNG، TIFF — حداکثر <span id="maxMb">15</span> مگابایت</small>
-          <input id="fileInput" type="file" accept="image/*" hidden>
+          <small>یک تصویر، یا تا ۱۲ تصویر از نقاط مختلف یک اسلاید برای تشخیص دقیق‌تر اندام</small>
+          <small>JPG، PNG، TIFF — حداکثر <span id="maxMb">15</span> مگابایت برای هر تصویر</small>
+          <input id="fileInput" type="file" accept="image/*" multiple hidden>
         </div>
       </div>
 
       <div id="workArea" class="grid hidden">
         <div class="card preview">
-          <h2>تصویر ارسالی</h2>
+          <h2 id="previewTitle">تصویر ارسالی</h2>
           <img id="previewImg" alt="پیش‌نمایش">
+          <div id="previewGrid" class="thumbs hidden"></div>
           <div style="margin-top:12px; display:flex; gap:8px;">
             <button id="analyzeBtn" class="btn">تشخیص بده</button>
             <button id="resetBtn" class="btn ghost">تصویر جدید</button>
@@ -49,8 +51,13 @@
           <div id="loading" class="spinner hidden"></div>
           <div id="result" class="hidden">
             <div id="resultAlert" class="notice warn hidden" style="margin-bottom:12px"></div>
+            <div id="multiNote" class="muted hidden" style="font-size:.85rem; margin-bottom:8px"></div>
             <div id="groups"></div>
             <p class="notice" id="confNote"></p>
+            <div id="perImage" class="hidden">
+              <h3 style="font-size:1rem; margin:16px 0 8px">نتیجه هر تصویر</h3>
+              <div id="perImageList"></div>
+            </div>
 
             <details style="margin-top:12px">
               <summary style="cursor:pointer; font-weight:700">تشخیص درست نیست؟ اصلاحش کنید</summary>

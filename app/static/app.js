@@ -2,8 +2,9 @@ const $ = (s) => document.querySelector(s);
 const fa = (n) => n.toLocaleString("fa-IR");
 const pct = (p) => fa(Math.round(p * 1000) / 10) + "٪";
 
-let currentFile = null;
-let predictionId = null;
+const MAX_FILES = 12;
+let currentFiles = [];
+let predictionIds = [];
 let groups = [];
 
 function toast(msg) {
@@ -76,21 +77,36 @@ dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
 dz.addEventListener("drop", (e) => {
   e.preventDefault();
   dz.classList.remove("drag");
-  if (e.dataTransfer.files[0]) pickFile(e.dataTransfer.files[0]);
+  pickFiles([...e.dataTransfer.files]);
 });
-$("#fileInput").addEventListener("change", (e) => e.target.files[0] && pickFile(e.target.files[0]));
+$("#fileInput").addEventListener("change", (e) => pickFiles([...e.target.files]));
 document.addEventListener("paste", (e) => {
-  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-  if (item) pickFile(item.getAsFile());
+  const items = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith("image/"));
+  if (items.length) pickFiles(items.map((i) => i.getAsFile()));
 });
 
-function pickFile(file) {
-  if (!file.type.startsWith("image/") && !/\.(tif|tiff)$/i.test(file.name)) {
-    toast("لطفاً یک فایل تصویری انتخاب کنید");
-    return;
+function isImage(f) {
+  return f && (f.type.startsWith("image/") || /\.(tif|tiff)$/i.test(f.name));
+}
+
+function pickFiles(files) {
+  files = files.filter(isImage);
+  if (!files.length) { toast("لطفاً فایل تصویری انتخاب کنید"); return; }
+  if (files.length > MAX_FILES) {
+    toast(`حداکثر ${fa(MAX_FILES)} تصویر؛ فقط ${fa(MAX_FILES)} تصویر اول استفاده می‌شود`);
+    files = files.slice(0, MAX_FILES);
   }
-  currentFile = file;
-  $("#previewImg").src = URL.createObjectURL(file);
+  currentFiles = files;
+  const single = files.length === 1;
+  $("#previewImg").classList.toggle("hidden", !single);
+  $("#previewGrid").classList.toggle("hidden", single);
+  $("#previewTitle").textContent = single ? "تصویر ارسالی" : `${fa(files.length)} تصویر از یک اسلاید`;
+  if (single) {
+    $("#previewImg").src = URL.createObjectURL(files[0]);
+  } else {
+    $("#previewGrid").innerHTML = files
+      .map((f) => `<img src="${URL.createObjectURL(f)}" alt="">`).join("");
+  }
   $("#workArea").classList.remove("hidden");
   $("#result").classList.add("hidden");
   $("#resultEmpty").classList.remove("hidden");
@@ -98,25 +114,35 @@ function pickFile(file) {
 }
 
 $("#resetBtn").addEventListener("click", () => {
-  currentFile = null;
-  predictionId = null;
+  currentFiles = [];
+  predictionIds = [];
   $("#fileInput").value = "";
   $("#workArea").classList.add("hidden");
   dz.parentElement.classList.remove("hidden");
 });
 
 $("#analyzeBtn").addEventListener("click", async () => {
-  if (!currentFile) return;
+  if (!currentFiles.length) return;
+  const multi = currentFiles.length > 1;
   const fd = new FormData();
-  fd.append("file", currentFile);
+  currentFiles.forEach((f) => fd.append(multi ? "files" : "file", f));
   $("#analyzeBtn").disabled = true;
   $("#resultEmpty").classList.add("hidden");
   $("#result").classList.add("hidden");
   $("#loading").classList.remove("hidden");
   try {
-    const r = await api("/api/predict", { method: "POST", body: fd });
-    predictionId = r.id;
-    renderResult(r);
+    if (multi) {
+      const r = await api("/api/predict-multi", { method: "POST", body: fd });
+      predictionIds = r.ids;
+      renderResult(r.combined);
+      renderPerImage(r.images);
+    } else {
+      const r = await api("/api/predict", { method: "POST", body: fd });
+      predictionIds = [r.id];
+      renderResult(r);
+      $("#perImage").classList.add("hidden");
+      $("#multiNote").classList.add("hidden");
+    }
   } catch (e) {
     toast(e.message);
     $("#resultEmpty").classList.remove("hidden");
@@ -171,11 +197,26 @@ function renderResult(r) {
   $("#result").classList.remove("hidden");
 }
 
+function renderPerImage(images) {
+  $("#multiNote").textContent =
+    `نتیجه ترکیبی ${fa(images.length)} تصویر. تصاویری که ساختار مشخص‌تری دارند، وزن بیشتری در نتیجه دارند.`;
+  $("#multiNote").classList.remove("hidden");
+  $("#perImageList").innerHTML = images
+    .map((im, i) => {
+      const g = im.result.groups;
+      const line = g.map((x) => `${x.title}: <b>${x.results[0].name}</b> ${pct(x.results[0].probability)}`).join(" — ");
+      const src = currentFiles[i] ? URL.createObjectURL(currentFiles[i]) : "";
+      return `<div class="per-row"><img src="${src}" alt=""><div>${line}</div></div>`;
+    })
+    .join("");
+  $("#perImage").classList.remove("hidden");
+}
+
 $("#feedbackForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!predictionId) return;
+  if (!predictionIds.length) return;
   const fd = new FormData(e.target);
-  fd.append("prediction_id", predictionId);
+  fd.append("prediction_ids", predictionIds.join(","));
   try {
     await api("/api/feedback", { method: "POST", body: fd });
     toast("ممنون! اصلاح شما برای بررسی ارسال شد");

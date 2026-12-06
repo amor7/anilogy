@@ -2,6 +2,7 @@
 Recomputes the image bank from data/approved/ and retrains the classifier.
 Run it while the web service is stopped (the histoscope command does that).
 """
+import argparse
 import sys
 import time
 from pathlib import Path
@@ -21,8 +22,17 @@ def main():
     def progress(done, total):
         print(f"\r  {done}/{total} images", end="", flush=True)
 
-    n = foundation.bank_rebuild(APPROVED_DIR, progress=progress)
-    print(f"\n[bank] {n} images in {(time.time() - started) / 60:.1f} min")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--update", action="store_true",
+                    help="only add new images (and drop deleted ones) instead of a full rebuild")
+    args = ap.parse_args()
+    if args.update and not foundation.bank_stale and len(foundation.bank_meta):
+        added, removed = foundation.bank_update(APPROVED_DIR, progress=progress)
+        print(f"\n[bank] +{added} new, -{removed} removed, {len(foundation.bank_meta)} total "
+              f"in {(time.time() - started) / 60:.1f} min")
+    else:
+        n = foundation.bank_rebuild(APPROVED_DIR, progress=progress)
+        print(f"\n[bank] {n} images in {(time.time() - started) / 60:.1f} min")
     for group, r in foundation.probe_report.items():
         print(f"  {group}: held-out accuracy {r['heldout_accuracy'] * 100:.1f}% "
               f"({r['labels']} labels, {r['heldout_images']} test images)")

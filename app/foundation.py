@@ -332,6 +332,43 @@ class FoundationModel:
         self._train_probes()
         return len(meta)
 
+    def bank_update(self, approved_dir, progress=None):
+        """Embed only images that are not in the bank yet and drop entries
+        whose files are gone. Much faster than a full rebuild."""
+        if not self.ready:
+            return 0, 0
+        present = {(d.name, f.name): f for d in approved_dir.iterdir() if d.is_dir()
+                   for f in d.iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg")}
+        keep = [i for i, m in enumerate(self.bank_meta) if (m["label"], m["file"]) in present]
+        known = {(self.bank_meta[i]["label"], self.bank_meta[i]["file"]) for i in keep}
+        new = [(k, f) for k, f in sorted(present.items()) if k not in known]
+        vectors = [self.bank_vectors[keep]] if keep else []
+        meta = [self.bank_meta[i] for i in keep]
+        step = 64
+        for start in range(0, len(new), step):
+            images, part = [], []
+            for (label, name), f in new[start:start + step]:
+                try:
+                    with Image.open(f) as img:
+                        images.append(img.convert("RGB"))
+                    part.append({"label": label, "file": name})
+                except OSError:
+                    continue
+            if images:
+                vectors.append(self._bank_encode_many(images))
+                meta += part
+            if progress:
+                progress(min(start + step, len(new)), len(new))
+        removed = len(self.bank_meta) - len(keep)
+        with self._lock:
+            self.bank_vectors = (np.concatenate(vectors).astype(np.float32) if vectors
+                                 else np.zeros((0, 0), dtype=np.float32))
+            self.bank_meta = meta
+            self.bank_stale = None
+            self._save_bank()
+        self._train_probes()
+        return len(new), removed
+
     def bank_counts(self):
         counts = {}
         for m in self.bank_meta:
@@ -392,7 +429,7 @@ class FoundationModel:
                     coverage = covered / len(keys)
                     w = min(BANK_MAX_WEIGHT, n_bank / BANK_FULL_WEIGHT_AT) * coverage
                     probs = (1 - w) * probs + w * data
-                order = np.argsort(-probs)[:top_k]
+                order = np.argsort(-probs)[:top_k] if top_k else np.argsort(-probs)
                 groups.append({
                     "key": group,
                     "title": title,

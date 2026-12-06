@@ -138,8 +138,8 @@ def label_groups():
     return []
 
 
-def classifier_result(img):
-    results = classifier.predict(img, TOP_K)
+def classifier_result(img, top_k=TOP_K):
+    results = classifier.predict(img, top_k or len(classifier.labels))
     return {
         "engine": "classifier",
         "not_histology": False,
@@ -185,20 +185,97 @@ async def predict(file: UploadFile = File(...)):
     return result
 
 
+MAX_FILES = 12
+
+
+def combine(results, top_k=TOP_K):
+    """Merge per-image results of one slide. Images with a clear answer count
+    more than ambiguous ones, so a single tile with telling structures (villi,
+    glomeruli...) can settle what blurry or generic tiles cannot."""
+    merged, titles = {}, {}
+    names = {}
+    for r in results:
+        trust = 0.2 if r.get("not_histology") else 1.0
+        for g in r["groups"]:
+            titles[g["key"]] = g["title"]
+            probs = {x["label"]: x["probability"] for x in g["results"]}
+            for x in g["results"]:
+                names[x["label"]] = x["name"]
+            weight = trust * max(probs.values())
+            acc = merged.setdefault(g["key"], {})
+            for label, p in probs.items():
+                acc[label] = acc.get(label, 0.0) + weight * p
+    groups = []
+    for key, acc in merged.items():
+        total = sum(acc.values()) or 1.0
+        ranked = sorted(acc.items(), key=lambda kv: -kv[1])[:top_k]
+        groups.append({"key": key, "title": titles[key], "bank_examples": 0,
+                       "results": [{"label": l, "name": names[l],
+                                    "probability": round(v / total, 4)} for l, v in ranked]})
+    first = groups[0]["results"][0]["probability"] if groups else 0
+    return {
+        "engine": results[0]["engine"],
+        "not_histology": all(r.get("not_histology") for r in results),
+        "uncertain": first < 0.30,
+        "groups": groups,
+    }
+
+
+def trim(result, top_k=TOP_K):
+    out = dict(result)
+    out["groups"] = [dict(g, results=g["results"][:top_k]) for g in result["groups"]]
+    return out
+
+
+@app.post("/api/predict-multi")
+async def predict_multi(files: list[UploadFile] = File(...)):
+    engine = active_engine()
+    if engine is None:
+        raise HTTPException(503, "مدل هنوز روی سرور قرار نگرفته است")
+    if not files:
+        raise HTTPException(400, "هیچ تصویری ارسال نشد")
+    if len(files) > MAX_FILES:
+        raise HTTPException(400, f"حداکثر {MAX_FILES} تصویر در هر بار")
+    images, full = [], []
+    for f in files:
+        name, img = await save_image(f)
+        result = (foundation.predict(img, top_k=None) if engine == "foundation"
+                  else classifier_result(img, top_k=None))
+        top = result["groups"][0]["results"][0]
+        with db.connect() as c:
+            cur = c.execute(
+                "INSERT INTO predictions (file_name, top_label, top_prob, results) "
+                "VALUES (?,?,?,?)",
+                (name, top["label"], top["probability"],
+                 json.dumps(trim(result), ensure_ascii=False)))
+            pid = cur.lastrowid
+        full.append(result)
+        images.append({"id": pid, "name": (f.filename or "")[:120], "result": trim(result, 3)})
+    return {"ids": [i["id"] for i in images], "combined": combine(full), "images": images}
+
+
 @app.post("/api/feedback")
-def feedback(prediction_id: int = Form(...), label: str = Form(...),
-             submitted_by: str = Form(""), note: str = Form("")):
+def feedback(label: str = Form(...), prediction_id: int = Form(0),
+             prediction_ids: str = Form(""), submitted_by: str = Form(""),
+             note: str = Form("")):
     label = clean_label(label)
+    ids = [int(x) for x in prediction_ids.split(",") if x.strip().isdigit()][:MAX_FILES]
+    if prediction_id:
+        ids.append(prediction_id)
+    if not ids:
+        raise HTTPException(400, "شناسه تشخیص لازم است")
     with db.connect() as c:
-        row = c.execute("SELECT file_name FROM predictions WHERE id=?",
-                        (prediction_id,)).fetchone()
-        if not row:
+        rows = c.execute(
+            f"SELECT id, file_name FROM predictions WHERE id IN ({','.join('?' * len(ids))})",
+            ids).fetchall()
+        if not rows:
             raise HTTPException(404, "تشخیص مورد نظر پیدا نشد")
-        c.execute(
-            "INSERT INTO samples (prediction_id, file_name, label, submitted_by, note) "
-            "VALUES (?,?,?,?,?)",
-            (prediction_id, row["file_name"], label, submitted_by[:100], note[:500]))
-    return {"ok": True}
+        for row in rows:
+            c.execute(
+                "INSERT INTO samples (prediction_id, file_name, label, submitted_by, note) "
+                "VALUES (?,?,?,?,?)",
+                (row["id"], row["file_name"], label, submitted_by[:100], note[:500]))
+    return {"ok": True, "count": len(rows)}
 
 
 @app.post("/api/contribute")
