@@ -6,3 +6,7 @@ data/
 training/dataset/
 training/downloads/
 training/out/
+models/quiltnet/
+models/*.onnx
+models/meta.json
+models/catalog.json

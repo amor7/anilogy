@@ -48,12 +48,8 @@
           <div id="resultEmpty" class="muted">بعد از زدن «تشخیص بده»، نتیجه اینجا نمایش داده می‌شود.</div>
           <div id="loading" class="spinner hidden"></div>
           <div id="result" class="hidden">
-            <div class="result-top">
-              <div class="muted" style="font-size:.85rem">محتمل‌ترین تشخیص</div>
-              <div class="name" id="topName"></div>
-              <div class="prob" id="topProb"></div>
-            </div>
-            <div id="bars"></div>
+            <div id="resultAlert" class="notice warn hidden" style="margin-bottom:12px"></div>
+            <div id="groups"></div>
             <p class="notice" id="confNote"></p>
 
             <details style="margin-top:12px">
@@ -98,10 +94,9 @@
     <section id="tab-about" class="hidden">
       <div class="card">
         <h2>درباره سامانه</h2>
-        <p>این سامانه با یک شبکه عصبی کانولوشنی که روی هزاران تصویر برچسب‌دار بافت‌شناسی آموزش دیده، تصویر شما را تحلیل می‌کند و محتمل‌ترین انواع بافت را همراه با درصد احتمال نشان می‌دهد.</p>
-        <p><strong>دقت مدل روی داده آزمون:</strong> <span id="accuracy">—</span></p>
-        <p><strong>کلاس‌هایی که مدل می‌شناسد:</strong></p>
-        <div id="labelChips" class="chips"></div>
+        <p>این سامانه با یک مدل هوش مصنوعی که روی میلیون‌ها تصویر پاتولوژی آموزش دیده، تصویر شما را تحلیل می‌کند و محتمل‌ترین اندام و نوع بافت را همراه با درصد احتمال نشان می‌دهد. تصاویری که اساتید ارسال می‌کنند و مدیر تأیید می‌کند به بانک تصاویر اضافه می‌شوند و دقت سیستم را به مرور بالا می‌برند.</p>
+        <p id="engineInfo" class="muted"></p>
+        <div id="labelChips"></div>
         <p class="notice" style="margin-top:16px">این ابزار برای آموزش و تمرین طراحی شده و جایگزین تشخیص پاتولوژیست یا متخصص نیست. برای بهترین نتیجه از تصاویر واضح با رنگ‌آمیزی H&amp;E استفاده کنید.</p>
       </div>
     </section>

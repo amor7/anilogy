@@ -22,6 +22,54 @@ histoscope/
 
 ---
 
+## موتورهای تشخیص
+
+سامانه دو موتور دارد و به‌طور خودکار بهترینِ موجود را استفاده می‌کند:
+
+1. **مدل پایه پاتولوژی (QuiltNet) — موتور اصلی.** مدلی که روی میلیون‌ها تصویر پاتولوژی آموزش دیده و بدون آموزش اضافه، بیش از ۴۰ اندام و ۲۰ نوع بافت پایه را تشخیص می‌دهد. نتیجه در دو بخش «اندام» و «نوع بافت» نمایش داده می‌شود. اگر تصویر اصلاً تصویر بافت نباشد یا مدل مطمئن نباشد، به کاربر هشدار می‌دهد.
+   - **افزودن اندام یا بافت جدید:** از پنل مدیریت، بخش «فهرست اندام‌ها و بافت‌ها». مورد جدید بلافاصله قابل تشخیص است.
+   - **بانک تصاویر:** هر تصویری که مدیر تأیید کند به بانک اضافه می‌شود و در تشخیص‌های بعدی اثر می‌گذارد. هرچه تصاویر تأییدشده بیشتر شود، دقت بالاتر می‌رود.
+   - نیاز: حداقل ۳ گیگابایت رم.
+2. **مدل تخصصی روده بزرگ (۹ کلاس) — پشتیبان.** اگر مدل پایه نصب نباشد، از این مدل استفاده می‌شود (بخش «آموزش مدل» در پایین).
+
+### نصب مدل پایه روی سروری که قبلاً نصب شده
+
+```bash
+sudo histoscope update
+```
+
+```bash
+sudo histoscope install-ai
+```
+
+```bash
+sudo histoscope fetch-model
+```
+
+اگر سرور نتوانست مدل را دانلود کند (مثلاً به خاطر محدودیت دسترسی به Hugging Face)، فایل را با مرورگر (و در صورت نیاز با VPN) دانلود کنید:
+
+```
+https://huggingface.co/wisdomik/QuiltNet-B-32/resolve/main/open_clip_pytorch_model.bin
+```
+
+و با WinSCP در این مسیر قرار دهید:
+
+```
+/opt/histoscope/models/quiltnet/open_clip_pytorch_model.bin
+```
+
+سپس:
+
+```bash
+sudo chown -R histoscope:histoscope /opt/histoscope/models
+```
+
+```bash
+sudo histoscope restart
+```
+
+---
+
 ## مرحله ۱: آموزش مدل (یک بار، روی Google Colab)
 
 آموزش مدل به GPU نیاز دارد و Colab آن را رایگان در اختیارتان می‌گذارد.
@@ -278,5 +326,6 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 - Kather, J. N., Halama, N., & Marx, A. (2018). *100,000 histological images of human colorectal cancer and healthy tissue*. Zenodo. https://doi.org/10.5281/zenodo.1214456 (CC BY 4.0)
 - UCF-MultiOrgan-Path — دیتاست ۱۵ اندام برای تشخیص اندام (medRxiv 2024)
 - ADPv2 — اطلس پاتولوژی دیجیتال، Zenodo
+- Ikezogwo et al. (2023). *Quilt-1M: One Million Image-Text Pairs for Histopathology*. مدل QuiltNet-B-32، مجوز MIT
 
 > این سامانه یک ابزار آموزشی است و جایگزین تشخیص پاتولوژیست نیست.

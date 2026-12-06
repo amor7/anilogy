@@ -22,6 +22,7 @@ EMAIL=""
 ADMIN_PASSWORD=""
 NO_SSL=0
 SSL_OK=0
+NO_AI=0
 
 GREEN="\033[0;32m"; YELLOW="\033[1;33m"; RED="\033[0;31m"; NC="\033[0m"
 info()  { echo -e "${GREEN}[+]${NC} $*"; }
@@ -38,6 +39,8 @@ Usage: sudo bash install.sh [options]
   --password PASS      admin panel password (asked interactively if omitted)
   --port PORT          internal app port (default: 8000)
   --no-ssl             skip the SSL certificate
+  --no-ai              skip the pathology foundation model (saves ~2 GB RAM;
+                       only the small colon-tissue model will be used)
   -h, --help           show this help
 EOF
 }
@@ -49,6 +52,7 @@ while [[ $# -gt 0 ]]; do
         --password) ADMIN_PASSWORD="$2"; shift 2 ;;
         --port)     APP_PORT="$2"; shift 2 ;;
         --no-ssl)   NO_SSL=1; shift ;;
+        --no-ai)    NO_AI=1; shift ;;
         -h|--help)  usage; exit 0 ;;
         *) fail "unknown option: $1 (see --help)" ;;
     esac
@@ -120,6 +124,18 @@ info "setting up Python environment (this may take a few minutes)"
 "$APP_DIR/venv/bin/pip" install -q --upgrade pip
 "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements.txt"
 
+if [[ $NO_AI -eq 0 ]]; then
+    MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+    [[ $MEM_MB -lt 3000 ]] && warn "server has ${MEM_MB} MB RAM; at least 3 GB is recommended for the AI model"
+    info "installing PyTorch (CPU) and open_clip - this is a large download"
+    "$APP_DIR/venv/bin/pip" install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+    "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-ai.txt"
+    info "downloading the pathology foundation model (~600 MB)"
+    if ! "$APP_DIR/venv/bin/python" "$APP_DIR/scripts/fetch_foundation.py" --out "$APP_DIR/models/quiltnet"; then
+        warn "model download failed - see the message above. After copying the file run: sudo histoscope restart"
+    fi
+fi
+
 # ---------- configuration ----------
 
 if [[ "$ADMIN_PASSWORD" != "__keep__" ]]; then
@@ -141,7 +157,8 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 # ---------- systemd service ----------
 
 info "creating systemd service (starts automatically after reboot)"
-WORKERS=$(( $(nproc) > 1 ? 2 : 1 ))
+# one worker: the AI model is large and the image bank lives in memory
+WORKERS=1
 cat > /etc/systemd/system/$APP_NAME.service <<EOF
 [Unit]
 Description=Histoscope histology classification web app

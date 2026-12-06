@@ -31,9 +31,25 @@
         <div class="stats" id="stats"></div>
         <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
           <button class="btn ghost" id="reloadBtn">بارگذاری مجدد مدل</button>
+          <button class="btn ghost" id="rebuildBtn">بازسازی بانک تصاویر</button>
           <button class="btn ghost" id="exportBtn">دانلود تصاویر تأییدشده (برای آموزش مجدد)</button>
         </div>
+        <p id="engineLine" class="muted" style="margin:10px 0 0"></p>
         <div id="approvedList" class="chips" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <h2>فهرست اندام‌ها و بافت‌ها</h2>
+        <p class="muted">هر موردی که اینجا اضافه کنید، بلافاصله قابل تشخیص می‌شود و نیازی به آموزش مجدد نیست. توضیح انگلیسی را دقیق و با اصطلاح علمی بنویسید (مثلاً <code dir="ltr">hyaline cartilage</code>).</p>
+        <form id="catalogForm" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); align-items:end">
+          <div><label>کلید (انگلیسی)</label><input type="text" name="key" dir="ltr" placeholder="hyaline_cartilage" required></div>
+          <div><label>نام فارسی</label><input type="text" name="fa" required></div>
+          <div><label>توضیح انگلیسی</label><input type="text" name="en" dir="ltr" placeholder="hyaline cartilage" required></div>
+          <div><label>گروه</label><select name="group"><option value="organ">اندام</option><option value="tissue">نوع بافت</option></select></div>
+          <div><button class="btn" style="width:100%">افزودن</button></div>
+        </form>
+        <div id="catalogList" style="margin-top:14px"></div>
+        <button class="btn ghost sm" id="resetCatalogBtn" style="margin-top:10px">بازگردانی فهرست پیش‌فرض</button>
       </div>
 
       <div class="card">
@@ -83,7 +99,7 @@
       $("#loginBox").classList.add("hidden");
       $("#panel").classList.remove("hidden");
       $("#logoutBtn").classList.remove("hidden");
-      loadStats(); loadRows();
+      loadStats(); loadRows(); loadCatalog();
     }
     function logout() {
       token = ""; localStorage.removeItem("hs_token");
@@ -111,6 +127,11 @@
         <div class="stat"><b>${fa(s.samples.pending)}</b>در انتظار بررسی</div>
         <div class="stat"><b>${fa(s.samples.approved)}</b>تأییدشده</div>
         <div class="stat"><b>${s.model_ready ? "فعال" : "غیرفعال"}</b>وضعیت مدل</div>`;
+      $("#engineLine").textContent = s.engine === "foundation"
+        ? "موتور فعال: مدل پایه پاتولوژی (QuiltNet) — تصاویر در بانک: " + fa(Object.values(s.bank_per_label).reduce((a, b) => a + b, 0))
+        : s.engine === "classifier"
+          ? "موتور فعال: مدل تخصصی روده بزرگ. مدل پایه: " + (s.foundation_error || "")
+          : "هیچ مدلی بارگذاری نشده است";
       const ap = Object.entries(s.approved_per_label);
       $("#approvedList").innerHTML = ap.length
         ? ap.map(([k, v]) => `<span class="chip">${esc(k)}: ${fa(v)}</span>`).join("")
@@ -178,6 +199,47 @@
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await res.blob());
       a.download = "approved_images.zip"; a.click();
+    });
+
+    async function loadCatalog() {
+      const c = await api("/api/admin/catalog");
+      $("#catalogList").innerHTML = Object.entries(c.groups).map(([g, title]) => `
+        <p><strong>${esc(title)}</strong></p>
+        <div class="chips">${c.entries.filter((e) => e.group === g).map((e) => `
+          <span class="chip" title="${esc(e.en)}">${esc(e.fa)} <code dir="ltr">${esc(e.key)}</code>
+            <a href="#" data-del="${esc(e.key)}" style="color:var(--bad); text-decoration:none">✕</a></span>`).join("")}
+        </div>`).join("");
+    }
+
+    $("#catalogForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/admin/catalog", { method: "POST", body: new FormData(e.target) });
+        e.target.reset(); toast("اضافه شد"); loadCatalog();
+      } catch (err) { toast(err.message); }
+    });
+
+    $("#catalogList").addEventListener("click", async (e) => {
+      const a = e.target.closest("[data-del]");
+      if (!a) return;
+      e.preventDefault();
+      if (!confirm("حذف شود؟")) return;
+      try { await api("/api/admin/catalog/" + a.dataset.del, { method: "DELETE" }); loadCatalog(); }
+      catch (err) { toast(err.message); }
+    });
+
+    $("#resetCatalogBtn").addEventListener("click", async () => {
+      if (!confirm("فهرست به حالت پیش‌فرض برگردد؟ موارد اضافه‌شده حذف می‌شوند.")) return;
+      try { await api("/api/admin/catalog/reset", { method: "POST" }); loadCatalog(); }
+      catch (err) { toast(err.message); }
+    });
+
+    $("#rebuildBtn").addEventListener("click", async () => {
+      toast("در حال بازسازی بانک تصاویر...");
+      try {
+        const r = await api("/api/admin/bank/rebuild", { method: "POST" });
+        toast("بانک بازسازی شد: " + fa(r.count) + " تصویر"); loadStats();
+      } catch (err) { toast(err.message); }
     });
 
     if (token) showPanel();

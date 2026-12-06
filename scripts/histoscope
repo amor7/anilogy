@@ -34,9 +34,27 @@ case "$cmd" in
         sudo -u "$APP_USER" git -c safe.directory="$APP_DIR" pull --ff-only
         echo "[+] updating Python packages"
         "$APP_DIR/venv/bin/pip" install -q -r requirements.txt
+        if "$APP_DIR/venv/bin/python" -c "import torch" 2>/dev/null; then
+            "$APP_DIR/venv/bin/pip" install -q -r requirements-ai.txt
+        fi
         install -m 755 "$APP_DIR/scripts/histoscope" /usr/local/bin/histoscope
         systemctl restart "$APP_NAME"
         echo "[+] updated and restarted"
+        ;;
+    fetch-model)
+        need_root fetch-model
+        sudo -u "$APP_USER" "$APP_DIR/venv/bin/python" "$APP_DIR/scripts/fetch_foundation.py" \
+            --out "$APP_DIR/models/quiltnet"
+        systemctl restart "$APP_NAME"
+        echo "[+] model ready and service restarted"
+        ;;
+    install-ai)
+        need_root install-ai
+        "$APP_DIR/venv/bin/pip" install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/requirements-ai.txt"
+        sed -i 's/--workers [0-9]*/--workers 1/' /etc/systemd/system/$APP_NAME.service
+        systemctl daemon-reload
+        echo "[+] AI packages installed. Now run: sudo histoscope fetch-model"
         ;;
     backup)
         need_root backup
@@ -74,6 +92,8 @@ Usage: histoscope COMMAND
   start|stop|restart  control the service
   logs [N]            follow the last N log lines (default 100)
   update              pull the latest version from GitHub and restart
+  install-ai          install the AI packages on an existing installation
+  fetch-model         download the pathology foundation model (~600 MB)
   backup [FILE]       archive data, models and settings
   restore FILE        restore from a backup archive
   password            change the admin panel password

@@ -14,8 +14,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-from . import db
+from . import catalog, db
 from .classifier import classifier
+from .foundation import foundation
 from .config import (ADMIN_PASSWORD, APPROVED_DIR, MAX_UPLOAD_MB, SECRET_KEY,
                      SITE_TITLE, TOP_K, UPLOAD_DIR)
 from .labels import display_name
@@ -91,32 +92,73 @@ def admin_page():
 
 # ---------- public api ----------
 
+def active_engine():
+    if foundation.ready:
+        return "foundation"
+    if classifier.ready:
+        return "classifier"
+    return None
+
+
+def label_groups():
+    """Labels the active engine can output, grouped for the UI."""
+    if foundation.ready:
+        entries = catalog.load()
+        return [{"key": g, "title": t,
+                 "labels": [{"label": e["key"], "name": e["fa"]}
+                            for e in entries if e["group"] == g]}
+                for g, t in catalog.GROUPS.items()]
+    if classifier.ready:
+        return [{"key": "tissue", "title": "نوع بافت (روده بزرگ)",
+                 "labels": [{"label": l, "name": display_name(l)} for l in classifier.labels]}]
+    return []
+
+
+def classifier_result(img):
+    results = classifier.predict(img, TOP_K)
+    return {
+        "engine": "classifier",
+        "not_histology": False,
+        "uncertain": results[0]["probability"] < 0.5,
+        "groups": [{"key": "tissue", "title": "نوع بافت (روده بزرگ)",
+                    "results": results, "bank_examples": 0}],
+    }
+
+
+def label_name(label):
+    entry = catalog.by_key().get(label)
+    return entry["fa"] if entry else display_name(label)
+
+
 @app.get("/api/status")
 def status():
-    labels = [{"label": l, "name": display_name(l)} for l in classifier.labels]
+    engine = active_engine()
     return {
         "title": SITE_TITLE,
-        "model_ready": classifier.ready,
-        "error": classifier.error,
-        "labels": labels,
-        "accuracy": (classifier.meta or {}).get("val_accuracy"),
+        "model_ready": engine is not None,
+        "engine": engine,
+        "error": None if engine else (foundation.error or classifier.error),
+        "groups": label_groups(),
+        "accuracy": (classifier.meta or {}).get("val_accuracy") if engine == "classifier" else None,
+        "bank_size": len(foundation.bank_meta) if foundation.ready else 0,
         "max_upload_mb": MAX_UPLOAD_MB,
     }
 
 
 @app.post("/api/predict")
 async def predict(file: UploadFile = File(...)):
-    if not classifier.ready:
+    engine = active_engine()
+    if engine is None:
         raise HTTPException(503, "مدل هنوز روی سرور قرار نگرفته است")
     name, img = await save_image(file)
-    results = classifier.predict(img, TOP_K)
+    result = foundation.predict(img, TOP_K) if engine == "foundation" else classifier_result(img)
+    top = result["groups"][0]["results"][0]
     with db.connect() as c:
         cur = c.execute(
             "INSERT INTO predictions (file_name, top_label, top_prob, results) VALUES (?,?,?,?)",
-            (name, results[0]["label"], results[0]["probability"],
-             json.dumps(results, ensure_ascii=False)))
-        pid = cur.lastrowid
-    return {"id": pid, "results": results}
+            (name, top["label"], top["probability"], json.dumps(result, ensure_ascii=False)))
+        result["id"] = cur.lastrowid
+    return result
 
 
 @app.post("/api/feedback")
@@ -167,11 +209,13 @@ def stats():
             "SELECT top_label label, COUNT(*) n FROM predictions "
             "GROUP BY top_label ORDER BY n DESC LIMIT 10")]
     for t in top:
-        t["name"] = display_name(t["label"] or "")
+        t["name"] = label_name(t["label"] or "")
     approved = {d.name: len(list(d.glob("*.png")))
                 for d in APPROVED_DIR.iterdir() if d.is_dir()}
     return {"predictions": total, "samples": by_status, "top": top,
-            "approved_per_label": approved, "model_ready": classifier.ready}
+            "approved_per_label": approved, "model_ready": active_engine() is not None,
+            "engine": active_engine(), "foundation_error": foundation.error,
+            "bank_per_label": foundation.bank_counts() if foundation.ready else {}}
 
 
 @app.get("/api/admin/samples", dependencies=[Depends(require_admin)])
@@ -182,8 +226,8 @@ def list_samples(status: str = "pending", limit: int = 100):
             "LEFT JOIN predictions p ON p.id = s.prediction_id "
             "WHERE s.status=? ORDER BY s.id DESC LIMIT ?", (status, limit))]
     for r in rows:
-        r["label_name"] = display_name(r["label"])
-        r["top_name"] = display_name(r["top_label"]) if r["top_label"] else None
+        r["label_name"] = label_name(r["label"])
+        r["top_name"] = label_name(r["top_label"]) if r["top_label"] else None
     return rows
 
 
@@ -201,7 +245,11 @@ def review_sample(sample_id: int, action: str, label: str = Form("")):
             dest.mkdir(parents=True, exist_ok=True)
             src = UPLOAD_DIR / row["file_name"]
             if src.exists():
-                shutil.copy2(src, dest / f"s{sample_id}_{row['file_name']}")
+                target = dest / f"s{sample_id}_{row['file_name']}"
+                shutil.copy2(src, target)
+                if foundation.ready:
+                    with Image.open(target) as img:
+                        foundation.bank_add(img, final_label, target.name)
         c.execute("UPDATE samples SET status=?, label=?, reviewed_at=CURRENT_TIMESTAMP "
                   "WHERE id=?", ("approved" if action == "approve" else "rejected",
                                  final_label, sample_id))
@@ -211,7 +259,47 @@ def review_sample(sample_id: int, action: str, label: str = Form("")):
 @app.post("/api/admin/reload-model", dependencies=[Depends(require_admin)])
 def reload_model():
     classifier.load()
-    return {"model_ready": classifier.ready, "error": classifier.error}
+    foundation.load()
+    engine = active_engine()
+    return {"model_ready": engine is not None, "engine": engine,
+            "error": None if engine else (foundation.error or classifier.error)}
+
+
+@app.post("/api/admin/bank/rebuild", dependencies=[Depends(require_admin)])
+def rebuild_bank():
+    if not foundation.ready:
+        raise HTTPException(503, "مدل پایه بارگذاری نشده است")
+    return {"count": foundation.bank_rebuild(APPROVED_DIR)}
+
+
+@app.get("/api/admin/catalog", dependencies=[Depends(require_admin)])
+def get_catalog():
+    return {"groups": catalog.GROUPS, "entries": catalog.load()}
+
+
+@app.post("/api/admin/catalog", dependencies=[Depends(require_admin)])
+def add_catalog_entry(key: str = Form(...), fa: str = Form(...), en: str = Form(...),
+                      group: str = Form(...)):
+    try:
+        catalog.add(key, fa, en, group)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.delete("/api/admin/catalog/{key}", dependencies=[Depends(require_admin)])
+def delete_catalog_entry(key: str):
+    try:
+        catalog.remove(key)
+    except KeyError:
+        raise HTTPException(404, "پیدا نشد")
+    return {"ok": True}
+
+
+@app.post("/api/admin/catalog/reset", dependencies=[Depends(require_admin)])
+def reset_catalog():
+    catalog.reset()
+    return {"ok": True}
 
 
 @app.get("/api/admin/export", dependencies=[Depends(require_admin)])
