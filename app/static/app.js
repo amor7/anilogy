@@ -164,15 +164,28 @@ function renderResult(r) {
       "مطمئن نیستم. این بافت شبیه هیچ‌کدام از موارد شناخته‌شده نیست یا کیفیت تصویر کافی نیست. گزینه‌های زیر را فقط به‌عنوان حدس در نظر بگیرید.";
     alert.classList.remove("hidden");
   }
+  const sys = (r.systems || [])[0];
+  const systemFirst = sys && r.organ_uncertain;
 
   $("#groups").innerHTML = r.groups
     .map((g) => {
       const top = g.results[0];
-      return `
-      <div class="result-top">
+      let head;
+      if (g.key === "organ" && systemFirst) {
+        // the exact organ is unclear but the body system is not
+        head = `
+        <div class="muted" style="font-size:.85rem">دستگاه بدن</div>
+        <div class="name">${sys.name}</div>
+        <div class="prob">احتمال: ${pct(sys.probability)} — اندام دقیق قطعی نیست؛ محتمل‌ترین: ${top.name} (${pct(top.probability)})</div>`;
+      } else {
+        head = `
         <div class="muted" style="font-size:.85rem">${g.title}</div>
         <div class="name">${top.name}</div>
         <div class="prob">احتمال: ${pct(top.probability)}</div>
+        ${g.key === "organ" && sys ? `<div class="prob" style="font-size:.85rem">${sys.name}: ${pct(sys.probability)}</div>` : ""}`;
+      }
+      return `
+      <div class="result-top">${head}
       </div>
       ${g.results.slice(1).map((x) => `
         <div class="bar-row">
@@ -188,7 +201,8 @@ function renderResult(r) {
 
   const p = r.groups[0].results[0].probability;
   let note;
-  if (p >= 0.7) note = "مدل با اطمینان بالا این تشخیص را داده است.";
+  if (systemFirst) note = "اندام‌های این دستگاه زیر میکروسکوپ شبیه هم‌اند؛ برای تشخیص دقیق‌تر، تصویر با بزرگ‌نمایی کمتر یا چند تصویر از همین اسلاید بفرستید.";
+  else if (p >= 0.7) note = "مدل با اطمینان بالا این تشخیص را داده است.";
   else if (p >= 0.4) note = "اطمینان مدل متوسط است؛ گزینه‌های بعدی را هم در نظر بگیرید.";
   else note = "اطمینان مدل پایین است.";
   $("#confNote").textContent =
@@ -204,7 +218,10 @@ function renderPerImage(images) {
   $("#perImageList").innerHTML = images
     .map((im, i) => {
       const g = im.result.groups;
-      const line = g.map((x) => `${x.title}: <b>${x.results[0].name}</b> ${pct(x.results[0].probability)}`).join(" — ");
+      const sysTop = (im.result.systems || [])[0];
+      const line = g.map((x) => x.key === "organ" && im.result.organ_uncertain && sysTop
+        ? `دستگاه: <b>${sysTop.name}</b> ${pct(sysTop.probability)}`
+        : `${x.title}: <b>${x.results[0].name}</b> ${pct(x.results[0].probability)}`).join(" — ");
       const src = currentFiles[i] ? URL.createObjectURL(currentFiles[i]) : "";
       return `<div class="per-row"><img src="${src}" alt=""><div>${line}</div></div>`;
     })

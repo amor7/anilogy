@@ -191,3 +191,80 @@ def remove(key):
 def reset():
     if CATALOG_PATH.exists():
         CATALOG_PATH.unlink()
+
+
+# ---------- body systems ----------
+# Organs that look alike under the microscope mostly belong to the same body
+# system, so when the exact organ is uncertain the system is still a useful,
+# reliable answer.
+
+SYSTEMS = {
+    "digestive": "دستگاه گوارش",
+    "female_reproductive": "دستگاه تناسلی زنانه",
+    "male_reproductive": "دستگاه تناسلی مردانه",
+    "urinary": "دستگاه ادراری",
+    "respiratory": "دستگاه تنفس",
+    "cardiovascular": "دستگاه قلب و عروق",
+    "lymphoid": "دستگاه لنفاوی و ایمنی",
+    "endocrine": "غدد درون‌ریز",
+    "nervous": "دستگاه عصبی و حواس",
+    "integumentary": "پوست و ضمائم",
+    "musculoskeletal": "دستگاه اسکلتی",
+}
+
+ORGAN_SYSTEM = {
+    "esophagus": "digestive", "stomach": "digestive", "small_intestine": "digestive",
+    "colon": "digestive", "appendix": "digestive", "liver": "digestive",
+    "pancreas": "digestive", "gallbladder": "digestive", "salivary_gland": "digestive",
+    "tongue": "digestive", "peritoneum": "digestive",
+    "ovary": "female_reproductive", "uterus": "female_reproductive",
+    "fallopian_tube": "female_reproductive", "cervix": "female_reproductive",
+    "vagina": "female_reproductive", "placenta": "female_reproductive",
+    "umbilical_cord": "female_reproductive",
+    "testis": "male_reproductive", "epididymis": "male_reproductive",
+    "prostate": "male_reproductive",
+    "kidney": "urinary", "ureter": "urinary", "bladder": "urinary",
+    "lung": "respiratory", "trachea": "respiratory", "epiglottis": "respiratory",
+    "heart": "cardiovascular", "artery": "cardiovascular", "vein": "cardiovascular",
+    "spleen": "lymphoid", "lymph_node": "lymphoid", "thymus": "lymphoid",
+    "tonsil": "lymphoid", "bone_marrow": "lymphoid",
+    "thyroid": "endocrine", "parathyroid": "endocrine", "adrenal": "endocrine",
+    "pituitary": "endocrine",
+    "cerebrum": "nervous", "cerebellum": "nervous", "spinal_cord": "nervous",
+    "peripheral_nerve": "nervous", "eye": "nervous",
+    "skin": "integumentary", "breast": "integumentary",
+    "bone": "musculoskeletal",
+}
+
+SYSTEM_CONFIDENT = 0.6
+
+
+def system_of(organ_key):
+    entry = by_key().get(organ_key, {})
+    return entry.get("system") or ORGAN_SYSTEM.get(organ_key)
+
+
+def summarize_systems(organ_probs):
+    """organ key -> probability (all organs) => ranked body systems."""
+    totals = {}
+    for key, p in organ_probs.items():
+        system = system_of(key)
+        if system:
+            totals[system] = totals.get(system, 0.0) + p
+    ranked = sorted(totals.items(), key=lambda kv: -kv[1])
+    return [{"key": k, "name": SYSTEMS.get(k, k), "probability": round(v, 4)} for k, v in ranked]
+
+
+def attach_systems(result, organ_probs):
+    """Adds the body-system answer and softens 'uncertain' when the system is
+    clear even though the exact organ is not."""
+    systems = summarize_systems(organ_probs)
+    if not systems:
+        return result
+    result["systems"] = systems[:3]
+    top = systems[0]
+    result["system_confident"] = top["probability"] >= SYSTEM_CONFIDENT
+    if result.get("uncertain") and result["system_confident"]:
+        result["uncertain"] = False
+        result["organ_uncertain"] = True
+    return result

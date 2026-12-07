@@ -92,11 +92,24 @@ def main():
                 chosen += [i for g in groups[:k] for i in g]
             y = np.array([idx[meta[i]["label"]] for i in chosen])
             probe = LinearProbe(labels).fit(X[chosen], y)
-            pred = probe.predict_proba(X[test]).argmax(1)
+            proba = probe.predict_proba(X[test])
+            pred = proba.argmax(1)
             acc = (pred == y_test).mean()
             print(f"  {int(frac * 100):>3}%  {len(chosen):>6} images  {acc * 100:5.1f}%")
             final = pred
         ok = final == y_test
+
+        if group == "organ":
+            systems = sorted({catalog.system_of(k) or "?" for k in labels})
+            col = np.array([systems.index(catalog.system_of(k) or "?") for k in labels])
+            sys_proba = np.zeros((len(test), len(systems)))
+            for j, c in enumerate(col):
+                sys_proba[:, c] += proba[:, j]
+            sys_ok = sys_proba.argmax(1) == col[y_test]
+            confident = sys_proba.max(1) >= catalog.SYSTEM_CONFIDENT
+            print(f"body system: {sys_ok.mean() * 100:.1f}% correct "
+                  f"({len(systems)} systems); when shown as confident: "
+                  f"{sys_ok[confident].mean() * 100:.1f}% of {confident.sum()} images")
 
         print("by magnification:")
         zooms = defaultdict(list)

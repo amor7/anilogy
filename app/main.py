@@ -218,12 +218,16 @@ def combine(results, top_k=TOP_K):
                        "results": [{"label": l, "name": names[l],
                                     "probability": round(v / total, 4)} for l, v in ranked]})
     first = groups[0]["results"][0]["probability"] if groups else 0
-    return {
+    out = {
         "engine": results[0]["engine"],
         "not_histology": all(r.get("not_histology") for r in results),
         "uncertain": first < 0.30,
         "groups": groups,
     }
+    if "organ" in merged:
+        total = sum(merged["organ"].values()) or 1.0
+        catalog.attach_systems(out, {k: v / total for k, v in merged["organ"].items()})
+    return out
 
 
 def trim(result, top_k=TOP_K):

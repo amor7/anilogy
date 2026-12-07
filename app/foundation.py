@@ -363,7 +363,7 @@ class FoundationModel:
             if query is None:
                 query = emb
 
-            groups = []
+            groups, organ_probs = [], None
             for group, title in catalog.GROUPS.items():
                 if group not in self._text:
                     continue
@@ -388,6 +388,8 @@ class FoundationModel:
                     coverage = covered / len(keys)
                     w = min(BANK_MAX_WEIGHT, n_bank / BANK_FULL_WEIGHT_AT) * coverage
                     probs = (1 - w) * probs + w * data
+                if group == "organ":
+                    organ_probs = {e["key"]: float(p) for e, p in zip(items, probs)}
                 order = np.argsort(-probs)[:top_k] if top_k else np.argsort(-probs)
                 groups.append({
                     "key": group,
@@ -398,13 +400,16 @@ class FoundationModel:
                 })
 
         first = groups[0]["results"][0]["probability"] if groups else 0
-        return {
+        result = {
             "engine": "foundation",
             "histology_probability": round(float(p_hist), 4),
             "not_histology": bool(1 - p_hist > NOT_HISTOLOGY_ABOVE),
             "uncertain": bool(first < UNCERTAIN_BELOW),
             "groups": groups,
         }
+        if organ_probs:
+            catalog.attach_systems(result, organ_probs)
+        return result
 
 
 foundation = FoundationModel()

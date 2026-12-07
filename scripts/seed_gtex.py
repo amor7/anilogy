@@ -208,7 +208,7 @@ def extract_from_slide(row, out_dir, patches_per_scale, seed, scales, prefix=PRE
                 mag = 10 / target
                 mag_text = f"{mag:g}".replace(".", "p")
                 name = f"{prefix}{uid}_{mag_text}x_{n}.jpg"
-                patch.save(out_dir / name, "JPEG", quality=92)
+                patch.save(out_dir / name, "JPEG", quality=88)
                 saved.append(name)
     return saved
 
