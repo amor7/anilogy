@@ -126,6 +126,15 @@ case "$cmd" in
         rebuild_bank --update
         echo "[+] all done in $(( ($(date +%s) - started) / 60 )) min"
         ;;
+    compress)
+        need_root compress
+        echo "[+] stopping the site while images are compressed"
+        systemctl stop "$APP_NAME"
+        run_heavy "$APP_DIR/scripts/compress_bank.py" || true
+        rm -rf /root/.cache/pip "$APP_DIR/.cache/pip"
+        systemctl start "$APP_NAME"
+        echo "[+] site started again, $(free_mb) MB free"
+        ;;
     evaluate)
         need_root evaluate
         run_heavy "$APP_DIR/scripts/evaluate.py"
@@ -196,6 +205,7 @@ Usage: histoscope COMMAND
   seed-adp [--inspect]  add tissue-type images from ADPv2 (non-commercial use)
   seed-all            run every source above, then update the bank once
   evaluate            accuracy by zoom, source and organ, plus a learning curve
+  compress            shrink stored images and clear download caches
   rebuild-bank [--update]  recompute the image bank (--update: only new images)
   fetch-hibou         download the Hibou-B image encoder (asks for a Hugging Face token)
   backup [FILE]       archive data, models and settings

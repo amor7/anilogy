@@ -7,6 +7,7 @@ that tissue's label as well, so the "tissue" group learns from them:
                                  zoom the field is almost all epithelium)
 Only GTEx and TCGA patches are used (they come from a single organ site).
 """
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -34,7 +35,10 @@ def main():
         copied = 0
         for f in src.iterdir():
             if wanted(f.name) and not (dst / f.name).exists():
-                shutil.copy2(f, dst / f.name)
+                try:
+                    os.link(f, dst / f.name)  # same image, no extra space
+                except OSError:
+                    shutil.copy2(f, dst / f.name)
                 copied += 1
         print(f"  {organ} -> {tissue}: +{copied}")
 
