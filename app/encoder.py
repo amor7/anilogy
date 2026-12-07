@@ -14,7 +14,9 @@ from PIL import ImageOps
 
 from .config import MODEL_DIR
 
-HIBOU_DIR = os.getenv("HIBOU_DIR", str(MODEL_DIR / "hibou-b"))
+_FINETUNED = MODEL_DIR / "hibou-b-ft"
+HIBOU_DIR = os.getenv("HIBOU_DIR") or str(
+    _FINETUNED if (_FINETUNED / "config.json").exists() else MODEL_DIR / "hibou-b")
 
 
 def _provide_legacy_onnx_module():
@@ -38,10 +40,12 @@ def _provide_legacy_onnx_module():
 
 
 class HibouEncoder:
-    name = "hibou-b"
 
     def __init__(self):
         self._lock = threading.Lock()
+        # the bank remembers which weights made its vectors; fine-tuned and
+        # original Hibou-B vectors are not comparable
+        self.name = os.path.basename(os.path.normpath(HIBOU_DIR))
         self.model = None
         self.error = None
         self.dim = None

@@ -94,7 +94,7 @@ fi
 info "installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3 python3-venv python3-pip git nginx curl openssl >/dev/null
+apt-get install -y -qq python3 python3-venv python3-pip git nginx curl openssl unzip >/dev/null
 
 PY_OK=$(python3 -c 'import sys; print(int(sys.version_info >= (3, 9)))')
 [[ "$PY_OK" == "1" ]] || fail "Python 3.9 or newer is required"

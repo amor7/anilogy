@@ -147,6 +147,43 @@ case "$cmd" in
             run_heavy "$APP_DIR/scripts/clean_labels.py" "${@:2}"
         fi
         ;;
+    install-finetuned)
+        # package from the fine-tuning notebook: hibou-b-ft/ + bank/
+        need_root install-finetuned
+        pkg="${2:-}"
+        [[ -f "$pkg" ]] || { echo "usage: sudo histoscope install-finetuned /tmp/histoscope_finetuned.zip"; exit 1; }
+        command -v unzip >/dev/null || apt-get install -y -qq unzip >/dev/null
+        tmp=$(mktemp -d)
+        unzip -q "$pkg" -d "$tmp" || { echo "could not unpack $pkg"; rm -rf "$tmp"; exit 1; }
+        [[ -f "$tmp/hibou-b-ft/config.json" && -f "$tmp/bank/vectors.npy" && -f "$tmp/bank/meta.json" ]] \
+            || { echo "package is missing hibou-b-ft/ or bank/"; rm -rf "$tmp"; exit 1; }
+        enough_disk 500 || { rm -rf "$tmp"; exit 1; }
+        systemctl stop "$APP_NAME"
+        stamp=$(date +%Y%m%d-%H%M%S)
+        cp -a "$APP_DIR/data/bank" "$APP_DIR/data/bank.before-$stamp"
+        rm -rf "$APP_DIR/models/hibou-b-ft"
+        mv "$tmp/hibou-b-ft" "$APP_DIR/models/hibou-b-ft"
+        cp "$tmp/bank/"* "$APP_DIR/data/bank/"
+        rm -rf "$tmp"
+        chown -R "$APP_USER:$APP_USER" "$APP_DIR/models" "$APP_DIR/data"
+        systemctl start "$APP_NAME"
+        echo "[+] fine-tuned encoder installed; previous bank kept in data/bank.before-$stamp"
+        echo "    to go back: sudo histoscope use-original-encoder"
+        ;;
+    use-original-encoder)
+        need_root use-original-encoder
+        backup=$(ls -d "$APP_DIR"/data/bank.before-* 2>/dev/null | sort | tail -1)
+        [[ -n "$backup" ]] || { echo "no saved bank to go back to"; exit 1; }
+        systemctl stop "$APP_NAME"
+        rm -rf "$APP_DIR/models/hibou-b-ft.off"
+        [[ -d "$APP_DIR/models/hibou-b-ft" ]] && mv "$APP_DIR/models/hibou-b-ft" "$APP_DIR/models/hibou-b-ft.off"
+        rm -rf "$APP_DIR/data/bank"
+        mv "$backup" "$APP_DIR/data/bank"
+        chown -R "$APP_USER:$APP_USER" "$APP_DIR/data"
+        systemctl start "$APP_NAME"
+        echo "[+] back on the original Hibou-B and the bank from $(basename "$backup")"
+        echo "    images added since then: run sudo histoscope rebuild-bank --update"
+        ;;
     evaluate)
         need_root evaluate
         run_heavy "$APP_DIR/scripts/evaluate.py"
@@ -217,6 +254,8 @@ Usage: histoscope COMMAND
   seed-adp [--inspect]  add tissue-type images from ADPv2 (non-commercial use)
   seed-all            run every source above, then update the bank once
   evaluate            accuracy by zoom, source and organ, plus a learning curve
+  install-finetuned ZIP   install the encoder from the fine-tuning notebook
+  use-original-encoder    undo install-finetuned
   compress            shrink stored images and clear download caches
   clean-labels [--drop SOURCE:LABEL|--restore]  quarantine reference images with wrong labels
   rebuild-bank [--update]  recompute the image bank (--update: only new images)

@@ -117,6 +117,20 @@ Hibou-B (شرکت HistAI، مجوز Apache 2.0) یک مدل تخصصی پاتو�
 sudo histoscope fetch-hibou
 ```
 
+### آموزش تطبیقی Hibou-B (Colab)
+
+نوت‌بوک `training/finetune_hibou.ipynb` بانک تصاویر را از سرور می‌گیرد، چند لایه آخر Hibou-B را با شبیه‌سازی تغییر رنگ‌آمیزی، تاری و بزرگ‌نمایی آموزش می‌دهد و دقت قبل و بعد را روی همان اسلایدهای آزمونِ سرور مقایسه می‌کند. اگر بهتر بود، بسته را دانلود کنید، با WinSCP در `/tmp` سرور بگذارید و:
+
+```bash
+sudo histoscope install-finetuned /tmp/histoscope_finetuned.zip
+```
+
+بانک قبلی نگه داشته می‌شود. برای برگشت:
+
+```bash
+sudo histoscope use-original-encoder
+```
+
 ### نصب مدل پایه روی سروری که قبلاً نصب شده
 
 ```bash

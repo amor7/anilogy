@@ -460,6 +460,48 @@ def export_approved():
                         background=BackgroundTask(os.unlink, tmp.name))
 
 
+class _ZipPipe(io.RawIOBase):
+    """Write-only sink that hands zip bytes to a streaming response."""
+
+    def __init__(self):
+        self.chunks = []
+        self.size = 0
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.chunks.append(bytes(b))
+        self.size += len(b)
+        return len(b)
+
+    def tell(self):
+        return self.size
+
+    def take(self):
+        out, self.chunks = b"".join(self.chunks), []
+        return out
+
+
+@app.get("/api/admin/export-bank", dependencies=[Depends(require_admin)])
+def export_bank():
+    """Every reference image, streamed as a zip built on the fly (no copy on
+    disk). Used by the fine-tuning notebook."""
+    files = sorted(f for f in APPROVED_DIR.rglob("*") if f.suffix.lower() in IMAGE_EXT)
+
+    def generate():
+        pipe = _ZipPipe()
+        with zipfile.ZipFile(pipe, "w", zipfile.ZIP_STORED) as z:
+            for f in files:
+                z.write(f, f.relative_to(APPROVED_DIR))
+                yield pipe.take()
+        yield pipe.take()
+
+    return StreamingResponse(generate(), media_type="application/zip", headers={
+        "Content-Disposition": "attachment; filename=bank.zip",
+        "X-Accel-Buffering": "no"})
+
+
 @app.get("/api/admin/image/{name}")
 def admin_image(name: str, token: str = Query("")):
     if not check_token(token):
