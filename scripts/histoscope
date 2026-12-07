@@ -135,6 +135,18 @@ case "$cmd" in
         systemctl start "$APP_NAME"
         echo "[+] site started again, $(free_mb) MB free"
         ;;
+    clean-labels)
+        need_root clean-labels
+        if [[ " ${*:2} " == *" --apply "* || " ${*:2} " == *" --restore "* ]]; then
+            echo "[+] stopping the site while the bank is changed"
+            systemctl stop "$APP_NAME"
+            run_heavy "$APP_DIR/scripts/clean_labels.py" "${@:2}" || true
+            systemctl start "$APP_NAME"
+            echo "[+] site started again"
+        else
+            run_heavy "$APP_DIR/scripts/clean_labels.py" "${@:2}"
+        fi
+        ;;
     evaluate)
         need_root evaluate
         run_heavy "$APP_DIR/scripts/evaluate.py"
@@ -206,6 +218,7 @@ Usage: histoscope COMMAND
   seed-all            run every source above, then update the bank once
   evaluate            accuracy by zoom, source and organ, plus a learning curve
   compress            shrink stored images and clear download caches
+  clean-labels [--apply|--restore]  find reference images with a wrong label
   rebuild-bank [--update]  recompute the image bank (--update: only new images)
   fetch-hibou         download the Hibou-B image encoder (asks for a Hugging Face token)
   backup [FILE]       archive data, models and settings
