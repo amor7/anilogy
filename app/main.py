@@ -294,7 +294,8 @@ async def contribute(file: UploadFile = File(...), label: str = Form(...),
 
 @app.post("/api/admin/login")
 def login(password: str = Form(...)):
-    if not hmac.compare_digest(password, ADMIN_PASSWORD):
+    # bytes, not str: compare_digest rejects non-ASCII strings
+    if not hmac.compare_digest(password.encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")):
         time.sleep(1)
         raise HTTPException(401, "رمز عبور اشتباه است")
     return {"token": make_token()}
