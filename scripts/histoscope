@@ -184,6 +184,21 @@ case "$cmd" in
         echo "[+] back on the original Hibou-B and the bank from $(basename "$backup")"
         echo "    images added since then: run sudo histoscope rebuild-bank --update"
         ;;
+    import)
+        need_root import
+        if [[ -z "${2:-}" || "${2:-}" == "--list" ]]; then
+            "$APP_DIR/venv/bin/python" "$APP_DIR/scripts/import_images.py" --list
+            exit 0
+        fi
+        enough_disk 200 || exit 1
+        set +e
+        "$APP_DIR/venv/bin/python" "$APP_DIR/scripts/import_images.py" "$2"
+        rc=$?
+        set -e
+        chown -R "$APP_USER:$APP_USER" "$APP_DIR/data/approved"
+        (( rc == 0 )) || exit 0
+        rebuild_bank --update
+        ;;
     evaluate)
         need_root evaluate
         run_heavy "$APP_DIR/scripts/evaluate.py"
@@ -253,6 +268,7 @@ Usage: histoscope COMMAND
   seed-tcga [--test]  add normal-tissue images from TCGA (many hospitals)
   seed-adp [--inspect]  add tissue-type images from ADPv2 (non-commercial use)
   seed-all            run every source above, then update the bank once
+  import FOLDER|ZIP   add your own images (one sub-folder per label); --list shows label names
   evaluate            accuracy by zoom, source and organ, plus a learning curve
   install-finetuned ZIP   install the encoder from the fine-tuning notebook
   use-original-encoder    undo install-finetuned
