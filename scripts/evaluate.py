@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import catalog  # noqa: E402
 from app.config import DATA_DIR  # noqa: E402
-from app.probe import LinearProbe, slide_id  # noqa: E402
+from app.probe import LinearProbe, is_held_out, slide_id  # noqa: E402
 
 MIN_PER_LABEL = 5
 FRACTIONS = (0.25, 0.5, 0.75, 1.0)
@@ -40,7 +40,8 @@ def zoom_of(name, slides_with_2p5x):
     return z.replace("p", ".")
 
 
-def split(meta, rows, rng):
+def split(meta, rows):
+    """Training slides grouped per label, and the fixed held-out images."""
     by_label = defaultdict(list)
     for i in rows:
         by_label[meta[i]["label"]].append(i)
@@ -51,15 +52,12 @@ def split(meta, rows, rng):
         slides = defaultdict(list)
         for i in items:
             slides[slide_id(meta[i]["file"])].append(i)
-        groups = list(slides.values())
-        rng.shuffle(groups)
-        target, held = max(1, len(items) // 5), 0
-        for g in groups:
-            if held < target and len(groups) > 1:
-                test += g
-                held += len(g)
-            else:
-                train[label].append(g)
+        held = [g for s_, g in slides.items() if is_held_out(s_)]
+        kept = [g for s_, g in sorted(slides.items()) if not is_held_out(s_)]
+        if not held or not kept:
+            continue
+        test += [i for g in held for i in g]
+        train[label] = kept
     return train, test
 
 
@@ -73,8 +71,7 @@ def main():
 
     for group, title in catalog.GROUPS.items():
         rows = [i for i, m in enumerate(meta) if entries.get(m["label"], {}).get("group") == group]
-        rng = np.random.default_rng(0)
-        train, test = split(meta, rows, rng)
+        train, test = split(meta, rows)
         labels = sorted(train)
         if len(labels) < 2:
             continue
@@ -87,9 +84,11 @@ def main():
         final = None
         for frac in FRACTIONS:
             chosen = []
+            rng = np.random.default_rng(1)
             for label, groups in train.items():
                 k = max(1, int(round(len(groups) * frac)))
-                chosen += [i for g in groups[:k] for i in g]
+                order = rng.permutation(len(groups))[:k]
+                chosen += [i for j in order for i in groups[j]]
             y = np.array([idx[meta[i]["label"]] for i in chosen])
             probe = LinearProbe(labels).fit(X[chosen], y)
             proba = probe.predict_proba(X[test])

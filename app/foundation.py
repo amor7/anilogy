@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 from . import catalog
 from .config import DATA_DIR, MODEL_DIR
 from .encoder import hibou
-from .probe import LinearProbe, slide_id as _slide_id
+from .probe import LinearProbe, is_held_out, slide_id as _slide_id
 
 WEIGHTS = os.getenv("FOUNDATION_WEIGHTS",
                     str(MODEL_DIR / "quiltnet" / "open_clip_pytorch_model.bin"))
@@ -199,7 +199,6 @@ class FoundationModel:
         of each label is held out first to report an honest accuracy figure."""
         groups = {e["key"]: e["group"] for e in catalog.load()}
         probes, report = {}, {}
-        rng = np.random.default_rng(0)
         for group in catalog.GROUPS:
             rows = [i for i, m in enumerate(self.bank_meta) if groups.get(m["label"]) == group]
             by_label = {}
@@ -217,16 +216,13 @@ class FoundationModel:
                 slides = {}
                 for i in items:
                     slides.setdefault(_slide_id(self.bank_meta[i]["file"]), []).append(i)
-                groups_ = list(slides.values())
-                rng.shuffle(groups_)
-                target = max(1, len(items) // 5)
-                held = 0
-                for g in groups_:
-                    if held < target and len(groups_) > 1:
-                        test += g
-                        held += len(g)
-                    else:
-                        train += g
+                held = [g for sid, g in slides.items() if is_held_out(sid)]
+                kept = [g for sid, g in slides.items() if not is_held_out(sid)]
+                if not held or not kept:
+                    train += items
+                    continue
+                test += [i for g in held for i in g]
+                train += [i for g in kept for i in g]
             X = self.bank_vectors.astype(np.float64)
             y = np.array([idx[self.bank_meta[i]["label"]] for i in range(len(self.bank_meta))
                           if self.bank_meta[i]["label"] in idx])

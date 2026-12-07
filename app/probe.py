@@ -2,7 +2,19 @@
 Linear classifier on image embeddings. Kept free of model imports so that
 tools can train and evaluate it from the stored bank alone.
 """
+import hashlib
+
 import numpy as np
+
+HELD_OUT_SHARE = 0.2
+
+
+def is_held_out(slide):
+    """Fixed per slide, independent of the rest of the bank, so adding or
+    removing other images never moves a slide between training and test and
+    accuracy figures stay comparable over time."""
+    h = int(hashlib.md5(slide.encode("utf-8")).hexdigest()[:8], 16)
+    return h / 0xFFFFFFFF < HELD_OUT_SHARE
 
 
 def _softmax_rows(x):
