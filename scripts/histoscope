@@ -126,6 +126,10 @@ case "$cmd" in
         rebuild_bank --update
         echo "[+] all done in $(( ($(date +%s) - started) / 60 )) min"
         ;;
+    evaluate)
+        need_root evaluate
+        run_heavy "$APP_DIR/scripts/evaluate.py"
+        ;;
     rebuild-bank)
         need_root rebuild-bank
         rebuild_bank "${@:2}"
@@ -191,6 +195,7 @@ Usage: histoscope COMMAND
   seed-tcga [--test]  add normal-tissue images from TCGA (many hospitals)
   seed-adp [--inspect]  add tissue-type images from ADPv2 (non-commercial use)
   seed-all            run every source above, then update the bank once
+  evaluate            accuracy by zoom, source and organ, plus a learning curve
   rebuild-bank [--update]  recompute the image bank (--update: only new images)
   fetch-hibou         download the Hibou-B image encoder (asks for a Hugging Face token)
   backup [FILE]       archive data, models and settings
