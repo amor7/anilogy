@@ -31,8 +31,8 @@
         <div class="stats" id="stats"></div>
         <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
           <button class="btn ghost" id="reloadBtn">بارگذاری مجدد مدل</button>
-          <button class="btn ghost" id="rebuildBtn">بازسازی بانک تصاویر</button>
-          <button class="btn ghost" id="exportBtn">دانلود تصاویر تأییدشده (برای آموزش مجدد)</button>
+          <button class="btn ghost" id="rebuildBtn">افزودن تصاویر جدید به بانک</button>
+          <button class="btn ghost" id="exportBtn">دانلود تصاویری که از سایت تأیید شده‌اند</button>
         </div>
         <p id="engineLine" class="muted" style="margin:10px 0 0"></p>
         <div id="approvedList" class="chips" style="margin-top:12px"></div>
@@ -203,7 +203,10 @@
 
     $("#exportBtn").addEventListener("click", async () => {
       const res = await fetch("/api/admin/export", { headers: { Authorization: "Bearer " + token } });
-      if (!res.ok) return toast("خطا در دریافت فایل");
+      if (!res.ok) {
+        const b = await res.json().catch(() => null);
+        return toast((b && b.detail) || "خطا در دریافت فایل");
+      }
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await res.blob());
       a.download = "approved_images.zip"; a.click();
@@ -243,10 +246,17 @@
     });
 
     $("#rebuildBtn").addEventListener("click", async () => {
-      toast("در حال بازسازی بانک تصاویر...");
       try {
         const r = await api("/api/admin/bank/rebuild", { method: "POST" });
-        toast("بانک بازسازی شد: " + fa(r.count) + " تصویر"); loadStats();
+        toast(r.started ? "افزودن تصاویر جدید شروع شد" : "این کار از قبل در حال اجراست");
+        const poll = setInterval(async () => {
+          const st = await api("/api/admin/bank/status");
+          if (st.running) return;
+          clearInterval(poll);
+          toast(st.error ? "خطا: " + st.error
+            : `بانک به‌روز شد: ${fa(st.added || 0)} تصویر جدید، مجموع ${fa(st.total)}`);
+          loadStats();
+        }, 4000);
       } catch (err) { toast(err.message); }
     });
 

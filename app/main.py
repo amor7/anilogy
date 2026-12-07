@@ -2,6 +2,9 @@ import hashlib
 import hmac
 import io
 import json
+import os
+import tempfile
+import threading
 import re
 import shutil
 import time
@@ -12,6 +15,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from PIL import Image, UnidentifiedImageError
 
 from . import catalog, db
@@ -26,6 +30,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 TOKEN_TTL = 7 * 24 * 3600
 LABEL_RE = re.compile(r"^[\w\-]{1,64}$")
 IMAGE_EXT = {".png", ".jpg", ".jpeg"}
+SEEDED_PREFIXES = ("gtex_", "tcga_", "adp_", "nuinsseg_")
 
 app = FastAPI(title="Histoscope", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -371,11 +376,36 @@ def reload_model():
             "error": None if engine else (foundation.error or classifier.error)}
 
 
+_bank_job = {"running": False, "added": None, "removed": None, "error": None}
+
+
+def _run_bank_update():
+    try:
+        added, removed = foundation.bank_update(APPROVED_DIR)
+        _bank_job.update(added=added, removed=removed, error=None)
+    except Exception as e:  # reported to the admin panel
+        _bank_job["error"] = str(e)
+    finally:
+        _bank_job["running"] = False
+
+
 @app.post("/api/admin/bank/rebuild", dependencies=[Depends(require_admin)])
-def rebuild_bank():
+def update_bank():
+    """Adds images that are on disk but not in the bank yet, in the background.
+    A full rebuild of a large bank takes hours, so it is only offered on the
+    server: sudo histoscope rebuild-bank"""
     if not foundation.ready:
         raise HTTPException(503, "مدل پایه بارگذاری نشده است")
-    return {"count": foundation.bank_rebuild(APPROVED_DIR)}
+    if _bank_job["running"]:
+        return {"started": False, "running": True}
+    _bank_job.update(running=True, added=None, removed=None, error=None)
+    threading.Thread(target=_run_bank_update, daemon=True).start()
+    return {"started": True, "running": True}
+
+
+@app.get("/api/admin/bank/status", dependencies=[Depends(require_admin)])
+def bank_status():
+    return dict(_bank_job, total=len(foundation.bank_meta))
 
 
 @app.get("/api/admin/catalog", dependencies=[Depends(require_admin)])
@@ -410,14 +440,20 @@ def reset_catalog():
 
 @app.get("/api/admin/export", dependencies=[Depends(require_admin)])
 def export_approved():
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in APPROVED_DIR.rglob("*"):
-            if f.suffix.lower() in IMAGE_EXT:
-                z.write(f, f.relative_to(APPROVED_DIR))
-    buf.seek(0)
-    return StreamingResponse(buf, media_type="application/zip", headers={
-        "Content-Disposition": "attachment; filename=approved_images.zip"})
+    """Images approved through the site only. Reference images from public
+    datasets (gtex_, tcga_, adp_, nuinsseg_) can be fetched again any time and
+    would make the archive hundreds of megabytes."""
+    files = [f for f in APPROVED_DIR.rglob("*")
+             if f.suffix.lower() in IMAGE_EXT and not f.name.startswith(SEEDED_PREFIXES)]
+    if not files:
+        raise HTTPException(404, "هنوز تصویری از طریق سایت تأیید نشده است")
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        for f in files:
+            z.write(f, f.relative_to(APPROVED_DIR))
+    tmp.close()
+    return FileResponse(tmp.name, media_type="application/zip", filename="approved_images.zip",
+                        background=BackgroundTask(os.unlink, tmp.name))
 
 
 @app.get("/api/admin/image/{name}")
